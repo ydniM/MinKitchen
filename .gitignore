@@ -1,0 +1,11 @@
+# User data & lookup cache — created automatically by server.py at runtime.
+# These hold personal kitchen data and should not be committed.
+kitchen_data.json
+kitchen_lookup_cache.json
+
+# Server temp files (atomic-write scratch)
+*.tmp
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db

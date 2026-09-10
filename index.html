@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#dcc9f4">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20x%3D%221.4%22%20y%3D%221.4%22%20width%3D%2229.2%22%20height%3D%2229.2%22%20rx%3D%228%22%20fill%3D%22%236c6cf2%22%20stroke%3D%22%23241f19%22%20stroke-width%3D%222.4%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M10%207.5c-.9%201.3%20.9%202.3%200%203.6%22%2F%3E%3Cpath%20d%3D%22M16%207c-.9%201.3%20.9%202.3%200%203.6%22%2F%3E%3Cpath%20d%3D%22M22%207.5c-.9%201.3%20.9%202.3%200%203.6%22%2F%3E%3Cpath%20d%3D%22M6.5%2017h19a9.5%209.5%200%200%201-19%200z%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+<title>Mindy's Kitchen</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="cover"><div class="box"><div class="spin"></div><div style="color:var(--muted);font-weight:600">Loading your kitchen…</div></div></div>
+
+<header>
+  <span class="brandicon" id="brandIcon"></span>
+  <div class="title">Mindy's Kitchen</div>
+  <button id="menuBtn" title="Menu"></button>
+</header>
+<div class="menuwrap" id="menu">
+  <button data-act="export">Back up my data (.json)</button>
+  <button data-act="exporttxt">Export readable list (.txt)</button>
+  <button data-act="import">Restore from a backup</button>
+  <div class="sep"></div>
+  <button data-act="about">About &amp; sync</button>
+</div>
+<input type="file" id="fileInput" accept="application/json" style="display:none">
+
+<main id="view"></main>
+<button class="fab" id="fab"></button>
+<nav id="nav"></nav>
+
+<div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
+<div class="scrim" id="confirm"><div class="sheet cfsheet" id="confirmBox"></div></div>
+<div id="timerBar"></div>
+<div id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
