@@ -778,7 +778,7 @@ const num=v=>{ const n=parseFloat(v); return isNaN(n)?0:n; };
 function servStr(n){ n=num(n); return fmtQty(n)+" "+(n===1?"serving":"servings"); }
 function daysUntil(dateStr){ if(!dateStr) return null; const d=new Date(dateStr+"T00:00:00"); if(isNaN(d)) return null;
   const t=new Date(); t.setHours(0,0,0,0); return Math.round((d-t)/86400000); }
-const SOON_DAYS=3; // "use soon" = expires within this many days
+const SOON_DAYS=7; // "use soon" = expires within this many days
 function freshness(bestBy){ const dd=daysUntil(bestBy); if(dd===null) return null;
   if(dd<0) return {t:"EXPIRED",c:"out"}; if(dd<=SOON_DAYS) return {t:"USE SOON",c:"low"}; return {t:"FRESH",c:"ok"}; }
 function isExpired(item){ if(!item) return false; const dd=daysUntil(item.bestBy); return dd!=null && dd<0; }
