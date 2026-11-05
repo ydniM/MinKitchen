@@ -778,8 +778,9 @@ const num=v=>{ const n=parseFloat(v); return isNaN(n)?0:n; };
 function servStr(n){ n=num(n); return fmtQty(n)+" "+(n===1?"serving":"servings"); }
 function daysUntil(dateStr){ if(!dateStr) return null; const d=new Date(dateStr+"T00:00:00"); if(isNaN(d)) return null;
   const t=new Date(); t.setHours(0,0,0,0); return Math.round((d-t)/86400000); }
+const SOON_DAYS=3; // "use soon" = expires within this many days
 function freshness(bestBy){ const dd=daysUntil(bestBy); if(dd===null) return null;
-  if(dd<0) return {t:"EXPIRED",c:"out"}; if(dd<=3) return {t:"USE SOON",c:"low"}; return {t:"FRESH",c:"ok"}; }
+  if(dd<0) return {t:"EXPIRED",c:"out"}; if(dd<=SOON_DAYS) return {t:"USE SOON",c:"low"}; return {t:"FRESH",c:"ok"}; }
 function isExpired(item){ if(!item) return false; const dd=daysUntil(item.bestBy); return dd!=null && dd<0; }
 function partExpired(p){ if(!p||!p.name||!p.name.trim()) return false; if(ALWAYS_OK.has(norm(p.name))) return false; return isExpired(invByName(p.name)); }
 function restockStatus(i){ const ls=levelStatus(i); if(ls.t==="OUT") return {t:"OUT",c:"out"}; if(isExpired(i)) return {t:"EXPIRED",c:"out"}; if(ls.t==="LOW") return {t:"LOW",c:"low"}; return {t:"OK",c:"ok"}; }
@@ -1397,17 +1398,37 @@ function restockView(){
     if(parts.length && !parts.some(p=>stockedNames.has(norm(p.name))||ALWAYS_OK.has(norm(p.name)))) untracked.add(reqLabel(q)); }));
   const unt=[...untracked].filter(n=>!rq||norm(n).includes(rq)).sort();
   const showUnt = F.loc==="All" && F.status==="All" && unt.length>0;
-  return {F, low, unt: showUnt?unt:[], showUnt};
+  // inventory and prepped food that is expiring within 3 days (prepped also when already expired;
+  // expired inventory is already on the restock list above). Items you have none of are skipped.
+  let soon=[];
+  if(F.status==="All"||F.status==="SOON"){
+    DB.inventory.forEach(i=>{ const dd=daysUntil(i.bestBy); if(dd!==null&&dd>=0&&dd<=SOON_DAYS&&num(i.qty)>0) soon.push({kind:"inv",item:i,dd}); });
+    DB.prepped.forEach(p=>{ const dd=daysUntil(p.bestBy); if(dd!==null&&dd<=SOON_DAYS&&num(p.servings)>0) soon.push({kind:"prep",item:p,dd}); });
+    if(rq) soon=soon.filter(x=>norm(x.item.name).includes(rq));
+    if(F.loc!=="All") soon=soon.filter(x=>x.item.location===F.loc);
+    soon.sort((a,b)=>(a.dd-b.dd)||cmpN(a.item.name,b.item.name));
+  }
+  if(F.status==="SOON") low=[];
+  return {F, low, unt: showUnt?unt:[], showUnt, soon};
 }
 function renderRestock(v){
-  const {F, low, unt, showUnt}=restockView();
+  const {F, low, unt, showUnt, soon}=restockView();
   let h=`<div class="viewhead"><h2>Restock List</h2><span class="count">${low.length} item${low.length===1?"":"s"}</span></div>`;
   h+=`<div class="tools"><div class="search">${ICONS.search}<input id="rstSearch" placeholder="Search restock&hellip;" value="${esc(search.restock)}">${search.restock?`<button class="clearx" title="clear" onclick="clearSearch('restock')">${ICONS.x}</button>`:""}</div>`
     +ctl("rstLoc",[["All","All locations"],...LOCATIONS.map(l=>[l,l])],F.loc)
-    +ctl("rstStatus",[["All","Any status"],["OUT","Out"],["EXPIRED","Expired"],["LOW","Low"]],F.status)
+    +ctl("rstStatus",[["All","Any status"],["OUT","Out"],["EXPIRED","Expired"],["LOW","Low"],["SOON","Use soon"]],F.status)
     +ctl("rstSort",[["status","Sort: Status"],["name","Sort: Name"],["location","Sort: Location"],["amount","Sort: Amount left"]],F.sort)
     +dirBtn("restock")+`</div>`;
-  if(!low.length && !showUnt) h+=empty("restock","All stocked up","Nothing is low or out. Nice.");
+  if(soon.length){
+    h+=`<div class="group-h">Use soon (expiring within ${SOON_DAYS} days)</div>`;
+    soon.forEach(x=>{ const it=x.item, isPrep=x.kind==="prep";
+      const when = x.dd<0 ? `expired ${esc(fmtDate(it.bestBy))}` : x.dd===0 ? "expires today" : x.dd===1 ? "expires tomorrow" : `expires in ${x.dd} days`;
+      const have = isPrep ? servStr(it.servings) : `have ${fmtQty(it.qty)} ${esc(it.unit||"")}`;
+      h+=`<div class="card" style="padding:12px 14px;cursor:pointer;background:${tint(it.category)}" onclick="${isPrep?'editPrep':'editInv'}('${it.id}')" title="Tap to edit"><div class="row1"><div class="nm" style="font-size:16px">${esc(it.name)}</div><span class="chip ${x.dd<0?'out':'low'}">${x.dd<0?'EXPIRED':'USE SOON'}</span></div>
+        <div class="sub"><span>${isPrep?"Prepped":"Inventory"}</span><span${x.dd<0?' class="ingexp"':''}>${when}</span><span>${have}</span>${it.location?`<span>${esc(it.location)}</span>`:""}</div></div>`; });
+    if(low.length||showUnt) h+=`<div class="group-h">Restock</div>`;
+  }
+  if(!low.length && !showUnt && !soon.length) h+= F.status==="SOON" ? empty("restock","Nothing expiring soon","Nothing in Inventory or Prepped expires in the next "+SOON_DAYS+" days.") : empty("restock","All stocked up","Nothing is low or out, and nothing is expiring soon. Nice.");
   low.forEach(i=>{ const st=restockStatus(i);
     h+=`<div class="card" style="padding:12px 14px;background:${tint(i.category)}"><div class="row1"><div class="nm" style="font-size:16px">${esc(i.name)}</div><span class="chip ${st.c}">${st.t}</span></div>
       <div class="sub"><span>have ${fmtQty(i.qty)} ${esc(i.unit||"")}</span>${isExpired(i)?`<span class="ingexp">expired ${esc(fmtDate(i.bestBy))}</span>`:""}${i.category?`<span>${esc(i.category)}</span>`:""}${i.location?`<span>${esc(i.location)}</span>`:""}</div></div>`; });
