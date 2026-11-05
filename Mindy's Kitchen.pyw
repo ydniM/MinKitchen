@@ -3,13 +3,16 @@
 Mindy's Kitchen - the whole app lives in this one file.
 
 Open it from the Start menu shortcut (made by Make Shortcut.bat), or double-click this file.
-A small server window opens, and the app opens in its own Chrome window (or a normal
-browser tab if Chrome isn't installed). Opening it again while it's running just opens
-another app window. Your data is saved to kitchen_data.json next to this file. Your phone
-can open it too, over the same WiFi, at the address printed in the server window.
+The app opens in its own Chrome window (or a normal browser tab if Chrome isn't installed),
+with a small server running quietly behind it. Opening it again while it's running just
+opens another app window. Your data is saved to kitchen_data.json next to this file. Your
+phone can open it too, over the same WiFi, at the address shown under About & sync.
+
+Each open app window (on the PC or a phone) keeps a connection open to the server. When
+the last one closes, the server waits a few seconds (so a page reload doesn't count) and
+then stops by itself.
 
 Needs Python 3 (from python.org - tick "Add Python to PATH" when installing).
-Leave the server window open while you use the app. Close it (or press Ctrl+C) to stop.
 """
 import hashlib
 import http.client
@@ -27,6 +30,8 @@ import webbrowser
 from urllib.parse import urlsplit
 
 PORT = 8791              # if this ever clashes with another app, change this number and re-run
+CLOSE_AFTER = 15         # seconds the server waits, once every app window is closed, before stopping
+FIRST_WINDOW_WAIT = 90   # seconds to wait for the first app window before giving up and stopping
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "kitchen_data.json")
 KEYS = ("prepped", "inventory", "recipes")
@@ -94,7 +99,6 @@ def save_data(obj):
 def ensure_data():
     if not os.path.exists(DATA):
         save_data(empty_data())
-        print("  (Created an empty kitchen_data.json - use Import in the app to load your backup.)")
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -129,10 +133,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 obj, version = load_data()
                 self._send(200, json.dumps(obj, ensure_ascii=False), "application/json", version)
             except DataFileError as e:
-                print("\n  !! Could not read %s\n     (%s)\n     Nothing was changed. Fix or replace that file, then refresh the app.\n" % (DATA, e))
-                self._send(500, '{"ok":false,"error":"data file unreadable"}', "application/json")
+                # There's no console window to print to, so the app shows the reason instead.
+                self._send(500, json.dumps({"ok": False, "error": str(e)}), "application/json")
+        elif route == "/phone":
+            self._send(200, json.dumps({"url": "http://%s:%d" % (lan_ip(), PORT)}), "application/json")
+        elif route == "/alive":
+            self._stay_connected()
         else:
             self._send(404, "Not found", "text/plain")
+
+    def _stay_connected(self):
+        """An open app window holds this connection open. When the window closes, so does
+        the connection, and once none are left the server stops (see Presence)."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b": connected\n\n")
+        self.wfile.flush()
+        self.server.presence.joined()
+        try:
+            self.connection.settimeout(20)
+            while True:
+                try:
+                    if self.connection.recv(1) == b"":
+                        break                     # the window closed its connection
+                except socket.timeout:
+                    self.wfile.write(b": still here\n\n")   # also notices a dropped phone
+                    self.wfile.flush()
+        except OSError:
+            pass
+        finally:
+            self.server.presence.left()
 
     def do_HEAD(self):
         if self._route() != "/data":
@@ -194,6 +226,40 @@ def lan_ip():
     return ip
 
 
+class Presence:
+    """Counts open app windows, and stops the server once none have been open for a while."""
+
+    def __init__(self, stop):
+        self._stop = stop
+        self._lock = threading.Lock()
+        self._open = 0
+        self._timer = None
+        self._stop_later(FIRST_WINDOW_WAIT)   # in case the app window never opens at all
+
+    def _stop_later(self, seconds):
+        self._timer = threading.Timer(seconds, self._stop_if_still_closed)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _stop_if_still_closed(self):
+        with self._lock:
+            if self._open == 0:
+                self._stop()
+
+    def joined(self):
+        with self._lock:
+            self._open += 1
+            if self._timer:
+                self._timer.cancel()
+                self._timer = None
+
+    def left(self):
+        with self._lock:
+            self._open -= 1
+            if self._open == 0:
+                self._stop_later(CLOSE_AFTER)
+
+
 class Server(socketserver.ThreadingTCPServer):
     # On Windows, "reuse address" lets a SECOND copy share the port and silently split your
     # saves between two servers - so only turn it on elsewhere.
@@ -201,11 +267,13 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
-def pause_before_exit():
-    try:
-        input("  Press Enter to close this window.")
-    except (EOFError, KeyboardInterrupt):
-        pass
+def show_message(text):
+    """A Windows message box, since there's no console window to print to."""
+    if sys.platform.startswith("win"):
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, "Mindy's Kitchen", 0x40)
+    else:
+        print(text)
 
 
 def find_chrome():
@@ -268,25 +336,17 @@ def main():
             # Opened again while it's running (say, from the Start menu): just show the app.
             open_app()
             return
-        print("\n  Port %d is already in use by another program." % PORT)
-        print("  Close that program, or change PORT near the top of this file, then try again.\n")
-        pause_before_exit()
+        show_message("Port %d is already in use by another program.\n\n"
+                     "Close that program, or change PORT near the top of Mindy's Kitchen.pyw, "
+                     "then try again." % PORT)
         return
-    ip = lan_ip()
-    bar = "=" * 54
-    print("\n" + bar)
-    print("  Mindy's Kitchen is running.   (Leave this window open.)")
-    print(bar)
-    print("  On this PC:     http://localhost:%d" % PORT)
-    print("  On your phone:  http://%s:%d   (same WiFi)" % (ip, PORT))
-    print("  Data file:      %s" % DATA)
-    print("  To stop:        close this window  (or press Ctrl+C)")
-    print(bar + "\n")
+    # shutdown() waits for the server loop to finish, so it runs on its own thread.
+    server.presence = Presence(lambda: threading.Thread(target=server.shutdown).start())
     threading.Timer(1.0, open_app).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopped. Your data is saved.")
+        pass
     finally:
         server.server_close()
 
@@ -712,12 +772,17 @@ const NAV=[["prepped","Prepped","#6c6cf2"],["inventory","Inventory","#2fb6c7"],[
 let DB=null, DATA_VER="";
 async function boot(){
   try{
-    const r=await fetch("data",{cache:"no-store"}); if(!r.ok) throw r.status;
+    const r=await fetch("data",{cache:"no-store"});
+    if(r.status===500){ let why=""; try{ why=(await r.json()).error||""; }catch(e){} showConnError(true,why); return; }
+    if(!r.ok) throw r.status;
     DATA_VER=r.headers.get("X-Data-Version")||"";
     DB=await r.json(); ensureIds();
     document.getElementById("cover").style.display="none";
     initChrome(); render();
-  }catch(e){ showConnError(e===500); }
+    /* Lets the PC know this window is open. When every window has closed, Mindy's Kitchen
+       stops by itself. (It reconnects by itself after a reload.) */
+    new EventSource("alive");
+  }catch(e){ showConnError(false); }
 }
 function ensureIds(){
   ["prepped","inventory","recipes"].forEach(k=>{ (DB[k]||(DB[k]=[])).forEach(x=>{ if(!x.id)x.id=uid(); }); });
@@ -737,7 +802,7 @@ async function flush(){
   try{ r=await fetch("data",{method:"POST",headers:{"Content-Type":"application/json","X-Data-Version":DATA_VER},body:JSON.stringify(DB)}); }
   catch(e){ r=null; }
   if(r && r.status===409){ saving=false; dirty=false; await reloadFromServer(); toast("Changed on another device \u2014 reloaded. Please redo your last change."); return; }
-  if(!r || !r.ok){ dirty=true; saving=false; toast("Couldn\u2019t save \u2014 is Mindy\u2019s Kitchen.py running?"); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
+  if(!r || !r.ok){ dirty=true; saving=false; toast("Couldn\u2019t save \u2014 open Mindy\u2019s Kitchen on the PC again"); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
   try{ DATA_VER=(await r.json()).version||r.headers.get("X-Data-Version")||DATA_VER; }catch(e){}
   saving=false; if(dirty) flush();
 }
@@ -757,15 +822,16 @@ async function refreshIfStale(){
 }
 document.addEventListener("visibilitychange",function(){ if(document.hidden){ if(dirty) flush(); } else refreshIfStale(); });
 window.addEventListener("focus",refreshIfStale);
-function showConnError(badFile){
+function showConnError(badFile,why){
   document.getElementById("cover").innerHTML = badFile ? `<div class="box">
     <h2>Your data file couldn't be read</h2>
-    <p><b>kitchen_data.json</b> looks damaged, so the app stopped instead of showing an empty kitchen (which could overwrite it). Look at the <b>Mindy's Kitchen.py</b> window for details, or use a backup from <b>Export my data</b>.</p>
+    <p><b>kitchen_data.json</b> looks damaged, so the app stopped instead of showing an empty kitchen (which could overwrite it). Fix or replace that file, or use a backup from <b>Export my data</b>.</p>
+    ${why?`<p style="color:var(--muted);font-size:13px">Details: ${esc(why)}</p>`:""}
     <div class="btnrow"><button class="btn primary" onclick="location.reload()">Try again</button></div>
   </div>` : `<div class="box">
     <div style="color:var(--accent);width:56px;height:56px;margin:0 auto 14px">${ICONS.prepped}</div>
     <h2>Can't reach your kitchen</h2>
-    <p>Start the app by running <b>Mindy's Kitchen.py</b> on your PC, then open the web address it prints (on this device it's usually <code>http://localhost:8791</code>).</p>
+    <p>Open Mindy's Kitchen on your PC (from the Start menu), then try again. It needs to be open on the PC for your phone to reach it.</p>
     <div class="btnrow"><button class="btn primary" onclick="location.reload()">Try again</button></div>
   </div>`;
 }
@@ -1709,12 +1775,15 @@ $("#fileInput").onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=
   }catch(err){ toast("That file didn't look right"); } };
   rd.readAsText(f); e.target.value=""; };
 function showAbout(){ openSheet(`<h3>About &amp; sync</h3>
-  <div class="rd-steps">Your data is saved in <b>kitchen_data.json</b>, a file created next to <b>Mindy\u2019s Kitchen.py</b> on your PC. Your phone and PC both read that one file through the app while <b>Mindy\u2019s Kitchen.py</b> is running, so they always show the same thing.
+  <div class="rd-steps">Your data is saved in <b>kitchen_data.json</b>, a file created next to <b>Mindy\u2019s Kitchen.pyw</b> on your PC. Your phone and PC both read that one file through the app, so they always show the same thing.
 
-Keep <b>Mindy\u2019s Kitchen.py</b> running (its little window open) on the PC while you use the app. On your phone, open the <code>http://\u2026</code> address it prints, on the same WiFi.
+To use it on your phone, open Mindy\u2019s Kitchen on the PC first. Then, on the same WiFi, open this address on your phone: <code id="phoneUrl">\u2026</code>
+
+Mindy\u2019s Kitchen stops by itself a few seconds after you close it everywhere.
 
 Use <b>Export my data</b> now and then to save a spare copy somewhere safe.</div>
-  <div class="btnrow"><button class="btn primary" onclick="closeSheet()">Got it</button></div>`); }
+  <div class="btnrow"><button class="btn primary" onclick="closeSheet()">Got it</button></div>`);
+  fetch("phone",{cache:"no-store"}).then(r=>r.json()).then(d=>{ const c=$("#phoneUrl"); if(c&&d.url) c.textContent=d.url; }).catch(()=>{}); }
 
 /* ---- instruction timers ---- */
 function parseTimers(txt){
@@ -1976,5 +2045,4 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:
-        print("\n  Something went wrong: %s\n" % e)
-        pause_before_exit()
+        show_message("Mindy's Kitchen couldn't start.\n\n%s" % e)
