@@ -6,13 +6,15 @@
 2. Put the files in a folder, like `Documents\Miscellaneous\Projects\MinKitchen`.
 3. Double-click `Make Shortcut.bat` to add it to the Start menu.
 
-**Phone:** with it open on the PC, go to the menu, **About & sync**, and type the address shown into the phone's browser. If Windows asks about the firewall, allow Python on private networks.
+**Phone:** with MinKitchen open on the PC, go to the menu, **About & sync**. Type the address shown into the phone's browser, then enter the code shown there (only needed once per phone). If Windows asks about the firewall, allow Python on private networks.
 
-Data is in `kitchen_data.json`.
+Data is in `kitchen_data.json`. `MinKitchen Phone Key.txt` remembers paired phones; delete it to unpair them all.
 
 ## Updating
 
-Download the repo as a ZIP (**Code**, **Download ZIP**) and copy the files over the old ones. `kitchen_data.json` isn't in the repo, so it's safe.
+1. On GitHub, click **Code**, then **Download ZIP**, and unzip it.
+2. Copy the files over the old ones. `kitchen_data.json` isn't in the ZIP, so your data is safe.
+3. Right-click inside the MinKitchen folder, choose **Open in Terminal**, and run `Get-ChildItem -Recurse | Unblock-File` (Smart App Control blocks downloaded files until they're unblocked).
 
 If the folder moved, run `Make Shortcut.bat` again.
 

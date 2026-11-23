@@ -12,13 +12,21 @@ Each open app window (on the PC or a phone) keeps a connection open to the serve
 the last one closes, the server waits a few seconds (so a page reload doesn't count) and
 then stops by itself.
 
+The PC itself never needs a code. Another device (your phone) must enter the 6-digit code
+shown under About & sync once; after that it's remembered (see KEY_FILE). Devices outside
+your home network are always refused.
+
 Needs Python 3 (from python.org - tick "Add Python to PATH" when installing).
 """
 import hashlib
+import hmac
 import http.client
+import http.cookies
 import http.server
+import ipaddress
 import json
 import os
+import secrets
 import socket
 import shutil
 import socketserver
@@ -40,6 +48,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "kitchen_data.json")
 KEYS = ("prepped", "inventory", "recipes")
 MAX_UPLOAD = 25 * 1024 * 1024    # 25 MB - far more than a kitchen will ever need
+KEY_FILE = os.path.join(HERE, "MinKitchen Phone Key.txt")   # delete it to unpair every phone
+COOKIE = "mk_key"
+COOKIE_AGE = 400 * 24 * 60 * 60  # Chrome's longest; renewed every time the phone opens the app
+MAX_CODE_TRIES = 10              # wrong pairing codes allowed before pairing locks until a restart
 
 
 class DataFileError(Exception):
@@ -91,8 +103,8 @@ def save_data(obj):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, indent=2)
-        # Atomic write - never a half-saved file. OneDrive or antivirus can lock the data file
-        # for a moment while they read it, so keep trying for a few seconds.
+        # Atomic write - never a half-saved file. Google Drive or antivirus can lock the data
+        # file for a moment while they read it, so keep trying for a few seconds.
         # A read-only data file can't be replaced, and the app should always be able to save.
         if os.path.exists(DATA) and not os.access(DATA, os.W_OK):
             try:
@@ -120,16 +132,84 @@ def ensure_data():
         save_data(empty_data())
 
 
+class Changes:
+    """Tells every open window when the data changes, so it can show the new data right away
+    instead of finding out (and losing an edit) when it next tries to save."""
+    seq = 0
+    version = ""
+
+    @classmethod
+    def saved(cls, version):
+        cls.version = version
+        cls.seq += 1
+
+
+def phone_key():
+    """The secret a paired phone keeps in a cookie. Made once, kept in KEY_FILE."""
+    try:
+        with open(KEY_FILE, encoding="utf-8") as f:
+            key = f.read().strip()
+        if len(key) >= 32 and key.isalnum():
+            return key
+    except OSError:
+        pass
+    key = secrets.token_hex(32)
+    with open(KEY_FILE, "w", encoding="utf-8") as f:
+        f.write(key + "\n")
+    return key
+
+
+class Pairing:
+    """The 6-digit code a phone types in once. A new code each time MinKitchen starts."""
+    lock = threading.Lock()
+    code = "%06d" % secrets.randbelow(10 ** 6)
+    wrong = 0
+
+    @classmethod
+    def check(cls, guess):
+        with cls.lock:
+            if cls.wrong >= MAX_CODE_TRIES:
+                return "locked"
+            if hmac.compare_digest(str(guess).strip(), cls.code):
+                return "ok"
+            cls.wrong += 1
+            time.sleep(1)    # slows down guessing
+            return "locked" if cls.wrong >= MAX_CODE_TRIES else "wrong"
+
+
+def host_name_ok(host):
+    """Only accept requests addressed to an IP address, "localhost" or this PC's own name.
+    That blocks "DNS rebinding", where a website gets your browser to talk to MinKitchen
+    by pretending its own web address points at your PC."""
+    name = (urlsplit("//" + (host or "")).hostname or "").lower().rstrip(".")
+    if not name:
+        return False
+    if name == "localhost":
+        return True
+    pc = socket.gethostname().lower()
+    if name == pc or name in (pc + ".local", pc + ".lan", pc + ".home", pc + ".localdomain"):
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype, version=None):
+    def _send(self, code, body, ctype, version=None, cookie=False):
         if isinstance(body, str):
             body = body.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         if version is not None:
             self.send_header("X-Data-Version", version)
+        if cookie:
+            self.send_header("Set-Cookie", "%s=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Lax"
+                             % (COOKIE, self.server.key, COOKIE_AGE))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
@@ -143,10 +223,50 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return True
         return urlsplit(origin).netloc.lower() == (self.headers.get("Host") or "").lower()
 
+    def _from_this_pc(self):
+        ip = self.client_address[0]
+        try:
+            if ipaddress.ip_address(ip).is_loopback:
+                return True
+            return ip == self.connection.getsockname()[0]   # the PC using its own WiFi address
+        except (ValueError, OSError):
+            return False
+
+    def _paired(self):
+        jar = http.cookies.SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie") or "")
+        except http.cookies.CookieError:
+            return False
+        morsel = jar.get(COOKIE)
+        return bool(morsel) and hmac.compare_digest(morsel.value, self.server.key)
+
+    def _access(self):
+        """"ok", "pair" (a home-network device that hasn't entered the code yet) or "no"."""
+        if not host_name_ok(self.headers.get("Host")):
+            return "no"
+        if self._from_this_pc():
+            return "ok"
+        try:
+            ip = ipaddress.ip_address(self.client_address[0])
+        except ValueError:
+            return "no"
+        if not ip.is_private:
+            return "no"      # not from your home network
+        return "ok" if self._paired() else "pair"
+
     def do_GET(self):
-        route = self._route()
-        if route in ("/", "/index.html"):
-            self._send(200, APP_HTML, "text/html; charset=utf-8")
+        route, access = self._route(), self._access()
+        if access == "no":
+            self._send(403, "Not allowed", "text/plain")
+        elif access == "pair":
+            if route in ("/", "/index.html"):
+                self._send(200, PAIR_HTML, "text/html; charset=utf-8")
+            else:
+                self._send(401, '{"ok":false,"pair":true}', "application/json")
+        elif route in ("/", "/index.html"):
+            # A phone's cookie is renewed each time it opens the app, so it never runs out.
+            self._send(200, APP_HTML, "text/html; charset=utf-8", cookie=not self._from_this_pc())
         elif route == "/data":
             try:
                 obj, version = load_data()
@@ -155,7 +275,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # There's no console window to print to, so the app shows the reason instead.
                 self._send(500, json.dumps({"ok": False, "error": str(e)}), "application/json")
         elif route == "/phone":
-            self._send(200, json.dumps({"url": "http://%s:%d" % (lan_ip(), PORT)}), "application/json")
+            info = {"url": "http://%s:%d" % (lan_ip(), PORT)}
+            if self._from_this_pc():
+                info["code"] = None if Pairing.wrong >= MAX_CODE_TRIES else Pairing.code
+            self._send(200, json.dumps(info), "application/json")
         elif route == "/alive":
             self._stay_connected()
         else:
@@ -163,32 +286,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _stay_connected(self):
         """An open app window holds this connection open. When the window closes, so does
-        the connection, and once none are left the server stops (see Presence)."""
+        the connection, and once none are left the server stops (see Presence). It also
+        tells the window whenever the data changes."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(b": connected\n\n")
+        self.wfile.write(("data: %s\n\n" % Changes.version).encode())   # catches a save made while it loaded
         self.wfile.flush()
         wid = window_id(self.path)
         self.server.presence.joined(wid)
+        seen, quiet = Changes.seq, 0
         try:
-            self.connection.settimeout(20)
+            self.connection.settimeout(1)
             while True:
                 try:
                     if self.connection.recv(1) == b"":
                         break                     # the window closed its connection
                 except socket.timeout:
-                    self.wfile.write(b": still here\n\n")   # also notices a dropped phone
-                    self.wfile.flush()
+                    quiet += 1
+                    if Changes.seq != seen:
+                        seen = Changes.seq
+                        self.wfile.write(("data: %s\n\n" % Changes.version).encode())
+                        self.wfile.flush()
+                        quiet = 0
+                    elif quiet >= 20:
+                        self.wfile.write(b": still here\n\n")   # also notices a dropped phone
+                        self.wfile.flush()
+                        quiet = 0
         except OSError:
             pass
         finally:
             self.server.presence.dropped(wid)
 
     def do_HEAD(self):
-        if self._route() != "/data":
-            self._send(404, b"", "text/plain")
+        if self._access() != "ok" or self._route() != "/data":
+            self._send(404 if self._route() != "/data" else 401, b"", "text/plain")
             return
         try:
             raw = read_raw()
@@ -201,8 +334,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def _read_json(self, limit):
+        n = int(self.headers.get("Content-Length", 0))
+        if n <= 0 or n > limit:
+            raise ValueError("bad size")
+        return json.loads(self.rfile.read(n))
+
     def do_POST(self):
-        if self._route() == "/bye" and self._same_origin():
+        route, access = self._route(), self._access()
+        if access == "no" or not self._same_origin():
+            self._send(403, '{"ok":false}', "application/json")
+            return
+        if route == "/pair":
+            try:
+                guess = str(self._read_json(1024).get("code", ""))
+            except (ValueError, AttributeError):
+                guess = ""
+            result = Pairing.check(guess)
+            if result == "ok":
+                self._send(200, '{"ok":true}', "application/json", cookie=True)
+            else:
+                self._send(403, json.dumps({"ok": False, "locked": result == "locked"}), "application/json")
+            return
+        if access != "ok":
+            self._send(401, '{"ok":false,"pair":true}', "application/json")
+            return
+        if route == "/bye":
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 if 0 < n <= 1024:
@@ -212,18 +369,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.server.presence.closed(window_id(self.path))
             self._send(204, b"", "text/plain")
             return
-        if self._route() != "/data":
+        if route != "/data":
             self._send(404, "Not found", "text/plain")
             return
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if not self._same_origin() or ctype != "application/json":
+        if ctype != "application/json":
             self._send(403, '{"ok":false}', "application/json")
             return
         try:
-            n = int(self.headers.get("Content-Length", 0))
-            if n <= 0 or n > MAX_UPLOAD:
-                raise ValueError("bad size")
-            obj = json.loads(self.rfile.read(n))
+            obj = self._read_json(MAX_UPLOAD)
             if not looks_valid(obj):
                 raise ValueError("bad shape")
             with SAVE_LOCK:
@@ -236,9 +390,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
                 save_data(obj)
                 new_version = version_of(read_raw())
+                Changes.saved(new_version)
             self._send(200, json.dumps({"ok": True, "version": new_version}), "application/json", new_version)
         except OSError as e:
-            # Usually OneDrive or antivirus holding the data file. The app tries again.
+            # Usually Google Drive or antivirus holding the data file. The app tries again.
             self._send(500, json.dumps({"ok": False, "error": e.strerror or str(e)}), "application/json")
         except Exception:
             self._send(400, '{"ok":false}', "application/json")
@@ -248,15 +403,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def lan_ip():
+    """This PC's address on your home WiFi. A VPN (like Cloudflare WARP) or virtual network
+    adapters add other addresses, so home-network ones (192.168..., then 10...) win."""
+    found = []
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
+        s.connect(("8.8.8.8", 80))       # sends nothing; just asks which address the PC would use
+        found.append(s.getsockname()[0])
     except OSError:
-        ip = "127.0.0.1"
+        pass
     finally:
         s.close()
-    return ip
+    try:
+        found += [a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+    except OSError:
+        pass
+
+    def rank(ip):
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            return 9
+        if a.is_loopback or a.is_link_local:
+            return 9
+        if ip.startswith("192.168."):
+            return 0
+        if ip.startswith("10."):
+            return 1
+        return 2 if a.is_private else 3
+
+    best = min(found, key=rank) if found else None    # ties keep the first (the PC's own pick)
+    return best if best and rank(best) < 9 else "127.0.0.1"
 
 
 class Presence:
@@ -389,6 +566,10 @@ def kitchen_already_running():
 def main():
     ensure_data()
     try:
+        Changes.version = version_of(read_raw() or b"")
+    except DataFileError:
+        pass
+    try:
         server = Server(("0.0.0.0", PORT), Handler)
     except OSError:
         if kitchen_already_running():
@@ -399,6 +580,10 @@ def main():
                      "Close that program, or change PORT near the top of MinKitchen.pyw, "
                      "then try again." % PORT)
         return
+    try:
+        server.key = phone_key()
+    except OSError:
+        server.key = secrets.token_hex(32)   # can't save it: phones just re-enter the code next time
     # shutdown() waits for the server loop to finish, so it runs on its own thread.
     server.presence = Presence(lambda: threading.Thread(target=server.shutdown).start())
     threading.Timer(1.0, open_app).start()
@@ -490,14 +675,16 @@ APP_HTML = r'''<!DOCTYPE html>
   .badge-ok{width:27px;height:27px;border-radius:50%;background:var(--ok-bg);color:#241f19;display:grid;place-items:center;flex:none;border:1px solid var(--edge);box-shadow:1px 1px 0 var(--edge)}
   .badge-ok svg{width:16px;height:16px;stroke-width:3}
   .stepper{display:flex;align-items:center;gap:0;border:1px solid var(--edge);border-radius:10px;overflow:hidden;flex:none}
-  .stepper button{width:38px;height:34px;font-size:20px;font-weight:700;color:var(--accent);display:grid;place-items:center}
+  .stepper button{width:38px;height:34px;font-size:20px;font-weight:700;color:var(--accent-ink);display:grid;place-items:center}
   .stepper button:active{background:var(--accent-soft)}
   .stepper .val{min-width:46px;text-align:center;font-weight:800;font-size:16px;border-left:1px solid var(--line);border-right:1px solid var(--line);height:34px;line-height:34px}
 
   .qval{border:1px solid var(--edge);border-radius:10px;padding:7px 15px;font-weight:800;font-size:16px;background:var(--card);color:var(--ink);min-width:44px;text-align:center}
   .qwrap{display:flex;align-items:center;gap:8px;flex:none}
 
-  .linkbtn{color:var(--accent);font-weight:700;font-size:13.5px}
+  .linkbtn{color:var(--accent-ink);font-weight:700;font-size:13.5px}
+  :focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+  .card[role=button]{cursor:pointer}
   .cardactions{display:flex;gap:14px;margin-top:11px;padding-top:10px;border-top:1px solid rgba(60,50,35,.16)}
   .empty{text-align:center;color:var(--muted);padding:46px 20px}
   .empty .big{width:64px;height:64px;margin:0 auto 12px;color:#b7b7ee}
@@ -511,6 +698,7 @@ APP_HTML = r'''<!DOCTYPE html>
   .rd-ing .mark svg{width:13px;height:13px;stroke-width:3}
   .rd-ing .mark.have{background:var(--ok-bg);color:#241f19} .rd-ing .mark.no{background:var(--out-bg);color:#241f19}
   .rd-steps{white-space:pre-wrap;margin-top:6px;line-height:1.6}
+  .rd-steps code{background:var(--accent-soft);color:var(--accent-ink);padding:1px 7px;border-radius:6px;font-weight:800;word-break:break-all}
   .fab{position:fixed;right:18px;bottom:94px;width:58px;height:58px;border-radius:50%;background:var(--accent);color:#fff;
     display:grid;place-items:center;border:1px solid var(--edge);box-shadow:var(--shadow);z-index:25}
   .fab svg{width:26px;height:26px;stroke-width:2.4}
@@ -560,7 +748,7 @@ APP_HTML = r'''<!DOCTYPE html>
   .btn.primary{background:var(--lime);color:var(--ink)}
   .btn.ghost{background:#fff;color:var(--ink)}
   .btn.danger{background:var(--out-bg);color:#241f19;flex:none;padding:12px 16px}
-  .addline{color:var(--accent);font-weight:800;font-size:14px;margin-top:2px}
+  .addline{color:var(--accent-ink);font-weight:800;font-size:14px;margin-top:2px;display:block;padding:2px 0}
   .cookrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(60,50,35,.16)}
   .cookrow .ck-nm{font-weight:700;font-size:15px}
   .cookrow .ck-in{width:52px;text-align:center;border:none;border-left:1px solid var(--line);border-right:1px solid var(--line);height:34px;font-weight:800;font-size:15px;background:var(--card);outline:none;-moz-appearance:textfield}
@@ -582,7 +770,7 @@ APP_HTML = r'''<!DOCTYPE html>
   .altunit{flex:none;width:70px;padding:9px 18px 9px 8px !important;border:1px solid var(--edge);border-radius:9px;background-color:var(--card);font-size:13px;font-weight:700;color:var(--ink);background-position:right 4px center;background-size:12px}
   .altname:focus,.altnum:focus,.altunit:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
   .orsubline .linkbtn{font-size:12.5px}
-  .addsec{color:var(--accent);font-weight:800;font-size:14px;margin:2px 0 6px}
+  .addsec{color:var(--accent-ink);font-weight:800;font-size:14px;margin:2px 0 6px;display:block;padding:2px 0}
   .reqtext .alt{color:var(--muted)}
   .reqtext .alt-have{color:var(--ink);font-weight:600}
   .reqtext .orsep{margin:0 7px;font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase}
@@ -597,7 +785,7 @@ APP_HTML = r'''<!DOCTYPE html>
   #toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);
     padding:11px 18px;border-radius:999px;font-weight:700;font-size:14px;opacity:0;transition:.25s;z-index:60;pointer-events:none;max-width:calc(100vw - 32px);text-align:center}
   #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-  .menuwrap{position:absolute;top:58px;right:12px;width:240px;background:#fff;border:1px solid var(--edge);border-radius:12px;box-shadow:var(--shadow);z-index:50;padding:5px;display:none}
+  .menuwrap{position:fixed;top:58px;right:12px;width:240px;background:#fff;border:1px solid var(--edge);border-radius:12px;box-shadow:var(--shadow);z-index:50;padding:5px;display:none}
   .menuwrap.show{display:block}
   .menuwrap button{display:block;width:100%;text-align:left;padding:10px 12px;border-radius:8px;font-size:14px;font-weight:700;color:var(--ink)}
   .menuwrap button:hover{background:var(--accent-soft)}
@@ -708,7 +896,7 @@ body.timer-on .fab{bottom:146px}
 .pk-rm,.pk-rm-sp{width:30px;height:34px}
 .pk-rm{border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--muted);font-size:15px;font-weight:800;display:grid;place-items:center;padding:0}
 .pk-rm:active{background:var(--accent-soft)}
-.addpack{color:var(--accent);font-weight:800;font-size:14px;margin:2px 0 4px;padding:4px 0}
+.addpack{color:var(--accent-ink);font-weight:800;font-size:14px;margin:2px 0 4px;padding:4px 0}
 /* recipe sources */
 .srcrow{display:grid;grid-template-columns:minmax(0,1fr) 30px;gap:6px;align-items:center;margin-bottom:6px}
 /* share dialog */
@@ -742,7 +930,7 @@ body.timer-on .fab{bottom:146px}
 <header>
   <span class="brandicon" id="brandIcon"></span>
   <div class="title">MinKitchen</div>
-  <button id="menuBtn" title="Menu"></button>
+  <button id="menuBtn" title="Menu" aria-label="Menu" aria-haspopup="true" aria-expanded="false"></button>
 </header>
 <div class="menuwrap" id="menu">
   <button data-act="export">Export my data (.json)</button>
@@ -754,7 +942,7 @@ body.timer-on .fab{bottom:146px}
 <input type="file" id="fileInput" accept="application/json" style="display:none">
 
 <main id="view"></main>
-<button class="fab" id="fab"></button>
+<button class="fab" id="fab" aria-label="Add"></button>
 <nav id="nav"></nav>
 
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
@@ -832,20 +1020,25 @@ let DB=null, DATA_VER="";
 async function boot(){
   try{
     const r=await fetch("data",{cache:"no-store"});
+    if(r.status===401){ location.reload(); return; }   // this device needs the pairing code
     if(r.status===500){ let why=""; try{ why=(await r.json()).error||""; }catch(e){} showConnError(true,why); return; }
     if(!r.ok) throw r.status;
     DATA_VER=r.headers.get("X-Data-Version")||"";
-    DB=await r.json(); ensureIds();
+    DB=await r.json(); ensureIds(); BASE=JSON.stringify(DB);
     document.getElementById("cover").style.display="none";
     initChrome(); render();
     /* Lets the PC know this window is open. When every window has closed, MinKitchen
-       stops by itself. (It reconnects by itself after a reload.) */
-    new EventSource("alive?id="+WIN_ID);
+       stops by itself. (It reconnects by itself after a reload.) The PC also uses it to
+       say when the other device saved something, so this window shows it right away. */
+    const alive=new EventSource("alive?id="+WIN_ID);
+    alive.onmessage=function(e){ if(e.data && e.data!==DATA_VER){ if(saving) changedWhileSaving=true; else refreshIfStale(); } };
     window.addEventListener("pagehide",function(e){ if(!e.persisted) navigator.sendBeacon("bye?id="+WIN_ID); });
   }catch(e){ showConnError(false); }
 }
 function ensureIds(){
-  ["prepped","inventory","recipes"].forEach(k=>{ (DB[k]||(DB[k]=[])).forEach(x=>{ if(!x.id)x.id=uid(); }); });
+  /* Every item needs its own plain letters-and-numbers id (the page builds buttons from it). */
+  const seen=new Set();
+  ["prepped","inventory","recipes"].forEach(k=>{ (DB[k]||(DB[k]=[])).forEach(x=>{ if(!x.id || !/^[a-z0-9]+$/i.test(String(x.id)) || seen.has(x.id)) x.id=uid(); seen.add(x.id); }); });
   DB.inventory.forEach(i=>{ if(i.startQty===undefined) i.startQty=num(i.qty); });
   DB.prepped.forEach(p=>{ if(p.startServings===undefined) p.startServings=num(p.servings); });
   DB.recipes.forEach(r=>{
@@ -855,21 +1048,43 @@ function ensureIds(){
   });
 }
 const WIN_ID=uid();
-let saveTimer=null,saving=false,dirty=false,savedMsg="";
+let saveTimer=null,saving=false,dirty=false,savedMsg="",changedWhileSaving=false;
+let BASE="";   // the data as this window last loaded it from (or saved it to) the PC
+/* The other device saved first. Put this window's changes on top of its newer data, item by
+   item: items this window added, edited or deleted win; everything else comes from the PC. */
+function mergeOnto(theirs){
+  const base=JSON.parse(BASE||"{}");
+  ["prepped","inventory","recipes"].forEach(k=>{
+    const was=new Map((base[k]||[]).map(x=>[x.id,JSON.stringify(x)])), mine=new Set(DB[k].map(x=>x.id));
+    let list=(theirs[k]||[]).filter(x=>!(was.has(x.id)&&!mine.has(x.id)));
+    DB[k].forEach(x=>{ if(was.get(x.id)===JSON.stringify(x)) return; const i=list.findIndex(y=>y.id===x.id); if(i>=0) list[i]=x; else list.push(x); });
+    theirs[k]=list; });
+  return theirs;
+}
 function save(){ dirty=true; clearTimeout(saveTimer); saveTimer=setTimeout(flush,250); }
 async function flush(){
   if(saving) return; saving=true; dirty=false; clearTimeout(saveTimer);
   let r;
-  try{ r=await fetch("data",{method:"POST",headers:{"Content-Type":"application/json","X-Data-Version":DATA_VER},body:JSON.stringify(DB)}); }
+  const body=JSON.stringify(DB);
+  try{ r=await fetch("data",{method:"POST",headers:{"Content-Type":"application/json","X-Data-Version":DATA_VER},body}); }
   catch(e){ r=null; }
-  if(r && r.status===409){ saving=false; dirty=false; await reloadFromServer(); toast("Changed on another device \u2014 reloaded. Please redo your last change."); return; }
+  if(r && r.status===409){ saving=false;
+    try{ const g=await fetch("data",{cache:"no-store"}); if(!g.ok) throw 0;
+      const ver=g.headers.get("X-Data-Version")||"", theirs=await g.json();
+      const mineNow=DB; DB=theirs; ensureIds(); const fresh=JSON.stringify(DB); DB=mineNow;
+      DB=mergeOnto(JSON.parse(fresh)); BASE=fresh; DATA_VER=ver; render(); }
+    catch(e){ dirty=true; clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
+    dirty=false; flush(); return; }
+  if(r && r.status===401){ dirty=true; saving=false; saveProblem("Not saved \u2014 this device needs the code from the PC again. Reload this page."); return; }
   if(!r || !r.ok){ dirty=true; saving=false;
     let why=""; if(r){ try{ why=(await r.json()).error||""; }catch(e){} }
     saveProblem(r ? "Not saved \u2014 the PC couldn\u2019t write kitchen_data"+(why?" ("+why+")":"")+". Trying again\u2026" : "Not saved \u2014 MinKitchen isn\u2019t running on the PC. Open it there; this will save by itself."); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
   try{ DATA_VER=(await r.json()).version||r.headers.get("X-Data-Version")||DATA_VER; }catch(e){}
+  BASE=body;
   saving=false; saveProblem("");
   if(savedMsg){ toast(savedMsg); savedMsg=""; }
   if(dirty) flush();
+  else if(changedWhileSaving){ changedWhileSaving=false; refreshIfStale(); }
 }
 /* A bar that stays on screen while changes aren't saved, with the reason. */
 function saveProblem(msg){
@@ -885,7 +1100,7 @@ window.addEventListener("beforeunload",function(e){ if(dirty||saving){ e.prevent
 /* Load the latest data from the PC (used after another device saved). Closes any open form. */
 async function reloadFromServer(){
   try{ const r=await fetch("data",{cache:"no-store"}); if(!r.ok) return false;
-    DATA_VER=r.headers.get("X-Data-Version")||""; DB=await r.json(); ensureIds();
+    DATA_VER=r.headers.get("X-Data-Version")||""; DB=await r.json(); ensureIds(); BASE=JSON.stringify(DB);
     closeConfirm(); closeSheet(); render(); return true; }catch(e){ return false; }
 }
 /* When you come back to the app (switch tabs, unlock your phone), pick up changes made on the other device.
@@ -907,7 +1122,7 @@ function showConnError(badFile,why){
   </div>` : `<div class="box">
     <div style="color:var(--accent);width:56px;height:56px;margin:0 auto 14px">${ICONS.prepped}</div>
     <h2>Can't reach your kitchen</h2>
-    <p>Open MinKitchen on your PC (from the Start menu), then try again. It needs to be open on the PC for your phone to reach it.</p>
+    <p>Open MinKitchen on your PC, then try again.</p>
     <div class="btnrow"><button class="btn primary" onclick="location.reload()">Try again</button></div>
   </div>`;
 }
@@ -917,6 +1132,7 @@ function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(
 const $=(s,r=document)=>r.querySelector(s);
 const norm=s=>(s||"").toString().trim().toLowerCase();
 const num=v=>{ const n=parseFloat(v); return isNaN(n)?0:n; };
+function qtyStr(i){ const u=i.unit&&i.unit!=="count"?" "+i.unit:""; return fmtQty(i.qty)+u; }   // "2 lb", "3" (not "3 count")
 function servStr(n){ n=num(n); return fmtQty(n)+" "+(n===1?"serving":"servings"); }
 function daysUntil(dateStr){ if(!dateStr) return null; const d=new Date(dateStr+"T00:00:00"); if(isNaN(d)) return null;
   const t=new Date(); t.setHours(0,0,0,0); return Math.round((d-t)/86400000); }
@@ -1017,7 +1233,7 @@ function deductGuess(recipeAmt, inv){
   }
   return v==null?0:Math.round(v*1000)/1000;
 }
-function esc(s){ return (s||"").toString().replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function esc(s){ return (s==null?"":s).toString().replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmtQty(q){ const n=num(q); return Number.isInteger(n)?n:parseFloat(n.toFixed(2)); }
 function fmtDate(iso){ if(!iso) return ""; const d=new Date(iso+"T00:00:00"); if(isNaN(d)) return iso; return d.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}); }
 /* Scale a free-text amount ("1.5 rice-cups", "2 tbsp", "1 1/2 cup") by a factor. */
@@ -1193,7 +1409,7 @@ function ctl(id,opts,cur){ return `<select class="filter chevsel" id="${id}">${o
 function bindFilter(id,key,tab){ const el=$("#"+id); if(el) el.onchange=e=>{ FILT[tab][key]=e.target.value; render(); }; }
 function bindSort(id,tab){ const el=$("#"+id); if(el) el.onchange=e=>{ FILT[tab].sort=e.target.value; FILT[tab].dir=1; render(); }; }
 function flipDir(tab){ FILT[tab].dir*=-1; render(); }
-function dirBtn(tab){ const d=FILT[tab].dir<0; return `<button class="dirbtn" title="${d?'Descending':'Ascending'} \u2014 tap to flip" onclick="flipDir('${tab}')">${d?'\u2193':'\u2191'}</button>`; }
+function dirBtn(tab){ const d=FILT[tab].dir<0; return `<button class="dirbtn" title="${d?'Descending':'Ascending'} \u2014 tap to flip" aria-label="${d?'Descending':'Ascending'} order" onclick="flipDir('${tab}')">${d?'\u2193':'\u2191'}</button>`; }
 
 function initChrome(){
   $("#nav").innerHTML=NAV.map(([t,l,c])=>`<button data-tab="${t}" class="${t===TAB?'active':''}" style="--tab:${c}"><span class="navico">${ICONS[t]}</span><span>${l}</span></button>`).join("");
@@ -1205,6 +1421,7 @@ function initChrome(){
 function render(){
   $("#nav").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.tab===TAB));
   $("#fab").style.display = (TAB==="prepped"||TAB==="inventory"||TAB==="recipes") ? "grid":"none";
+  $("#fab").setAttribute("aria-label",{prepped:"Add prepped meal",inventory:"Add inventory item",recipes:"Add recipe"}[TAB]||"Add");
   ({prepped:renderPrepped, inventory:renderInventory, recipes:renderRecipes, restock:renderRestock}[TAB])($("#view"));
   enhanceSelects($("#view"));
 }
@@ -1227,7 +1444,7 @@ function renderPrepped(v){
   };
   items.sort((a,b)=>F.dir*(SORTP[F.sort]||SORTP.fresh)(a,b));
   let h=`<div class="viewhead"><h2>Prepped Food</h2><span class="count">${items.length} in stock</span></div>`;
-  h+=`<div class="tools"><div class="search">${ICONS.search}<input id="prepSearch" placeholder="Search meals&hellip;" value="${esc(search.prepped)}">${search.prepped?`<button class="clearx" title="clear" onclick="clearSearch('prepped')">${ICONS.x}</button>`:""}</div>`
+  h+=`<div class="tools"><div class="search">${ICONS.search}<input id="prepSearch" placeholder="Search meals&hellip;" aria-label="Search meals" value="${esc(search.prepped)}">${search.prepped?`<button class="clearx" title="Clear search" aria-label="Clear search" onclick="clearSearch('prepped')">${ICONS.x}</button>`:""}</div>`
     +ctl("prepCat",[["All","All categories"],...REC_CATS.map(c=>[c,c])],F.cat)
     +ctl("prepLoc",[["All","All locations"],...LOCATIONS.map(l=>[l,l])],F.loc)
     +ctl("prepSort",[["fresh","Sort: Freshness"],["amount","Sort: Amount"],["name","Sort: Name"],["category","Sort: Category"],["location","Sort: Location"]],F.sort)+dirBtn("prep")+`</div>`;
@@ -1237,8 +1454,8 @@ function renderPrepped(v){
     const st=levelStatus(p), fr=freshness(p.bestBy), dd=daysUntil(p.bestBy);
     h+=`<div class="card">
       <div class="row1"><div class="nm">${esc(p.name)}</div>
-        <div class="stepper"><button onclick="bumpPrep('${p.id}',-1)">&minus;</button><div class="val">${fmtQty(p.servings)}</div><button onclick="bumpPrep('${p.id}',1)">+</button></div></div>
-      <div class="sub">${p.location?`<span>${esc(p.location)}</span>`:""}${p.category?`<span>${esc(p.category)}</span>`:""}${p.dateMade?`<span>made ${fmtDate(p.dateMade)}</span>`:""}${dd!==null?`<span>best by ${fmtDate(p.bestBy)} (${dd}d)</span>`:""}</div>
+        <div class="stepper"><button onclick="bumpPrep('${p.id}',-1)" aria-label="One fewer serving">&minus;</button><div class="val">${fmtQty(p.servings)}</div><button onclick="bumpPrep('${p.id}',1)" aria-label="One more serving">+</button></div></div>
+      <div class="sub">${p.location?`<span>${esc(p.location)}</span>`:""}${p.category?`<span>${esc(p.category)}</span>`:""}${p.dateMade?`<span>made ${fmtDate(p.dateMade)}</span>`:""}${dd!==null?`<span>best by ${fmtDate(p.bestBy)}${dd>0?` (${dd}d)`:dd===0?" (today)":""}</span>`:""}</div>
       <div class="chips"><span class="chip ${st.c}">${st.t==='OUT'?'OUT':st.t==='LOW'?'LOW &middot; '+fmtQty(p.servings)+' left':fmtQty(p.servings)+' servings'}</span>${fr?`<span class="chip ${fr.c}">${fr.t}</span>`:""}</div>
       ${p.notes?`<div class="notes">${esc(p.notes)}</div>`:""}
       <div class="cardactions"><button class="linkbtn" onclick="editPrep('${p.id}')">Edit</button><button class="linkbtn" onclick="del('prepped','${p.id}')">Delete</button></div>
@@ -1274,7 +1491,7 @@ function renderInventory(v){
   };
   items.sort((a,b)=>F.dir*(SORTI[F.sort]||SORTI.name)(a,b));
   let h=`<div class="viewhead"><h2>Inventory</h2><span class="count">${items.length} items</span></div>`;
-  h+=`<div class="tools"><div class="search">${ICONS.search}<input id="invSearch" placeholder="Search ingredients&hellip;" value="${esc(search.inventory)}">${search.inventory?`<button class="clearx" title="clear" onclick="clearSearch('inventory')">${ICONS.x}</button>`:""}</div>`
+  h+=`<div class="tools"><div class="search">${ICONS.search}<input id="invSearch" placeholder="Search ingredients&hellip;" aria-label="Search ingredients" value="${esc(search.inventory)}">${search.inventory?`<button class="clearx" title="Clear search" aria-label="Clear search" onclick="clearSearch('inventory')">${ICONS.x}</button>`:""}</div>`
     +ctl("invCat",[["All","All categories"],...INV_CATS.map(c=>[c,c])],F.cat)
     +ctl("invLoc",[["All","All locations"],...LOCATIONS.map(l=>[l,l])],F.loc)
     +ctl("invSort",[["name","Sort: Name"],["cat","Sort: Category"],["loc","Sort: Location"],["exp","Sort: Expiry"],["qty","Sort: Amount"]],F.sort)+dirBtn("inv")+`</div>`;
@@ -1304,7 +1521,7 @@ function _cntDisp(c){ if(!(c>1)) return ""; const r=Math.round(c); return Math.a
 function packRowHTML(size,count,first,unitOpts,unit){
   const unitCell=first?`<select class="chevsel amtu" id="i_unit" onchange="amtHint()">${unitOpts}</select>`:`<span class="unitghost">${esc(unit||"")}</span>`;
   const rm=first?`<span class="pk-rm-sp"></span>`:`<button type="button" class="pk-rm" title="Remove size" onclick="rmPackLine(this)">\u00d7</button>`;
-  return `<div class="packrow"><input class="pk-size" type="number" step="any" value="${esc(size)}" oninput="amtHint()" placeholder="amount">${unitCell}<span class="amtx">\u00d7</span><input class="pk-count" type="number" step="1" min="1" value="${esc(count)}" oninput="amtHint()" placeholder="1" title="How many"> ${rm}</div>`;
+  return `<div class="packrow"><input class="pk-size" type="number" step="any" value="${esc(size)}" oninput="amtHint()" placeholder="amount"${first?' id="i_amt0"':' aria-label="Amount"'}>${unitCell}<span class="amtx">\u00d7</span><input class="pk-count" type="number" step="1" min="1" value="${esc(count)}" oninput="amtHint()" placeholder="1" title="How many" aria-label="How many"> ${rm}</div>`;
 }
 function addPackLine(){ const list=document.getElementById("packList"); if(!list) return; const u=(document.getElementById("i_unit")||{}).value||""; const tmp=document.createElement("div"); tmp.innerHTML=packRowHTML("","",false,"",u); const row=tmp.firstElementChild; list.appendChild(row); amtHint(); const inp=row.querySelector(".pk-size"); if(inp) inp.focus(); }
 function rmPackLine(btn){ const list=document.getElementById("packList"); const row=btn.closest(".packrow"); if(!list||!row) return; if(list.querySelectorAll(".packrow").length<=1) return; row.remove(); amtHint(); }
@@ -1326,7 +1543,7 @@ function renderRecipes(v){
   list.sort((a,b)=>F.dir*cmpR(a,b));
   const canNow=list.filter(x=>x.s.makeable).length;
   let h=`<div class="viewhead"><h2>Recipes</h2><span class="count">${canNow} you can make now</span></div>`;
-  h+=`<div class="tools"><div class="search">${ICONS.search}<input id="recSearch" placeholder="Search recipes&hellip;" value="${esc(search.recipes)}">${search.recipes?`<button class="clearx" title="clear" onclick="clearSearch('recipes')">${ICONS.x}</button>`:""}</div>`
+  h+=`<div class="tools"><div class="search">${ICONS.search}<input id="recSearch" placeholder="Search recipes&hellip;" aria-label="Search recipes" value="${esc(search.recipes)}">${search.recipes?`<button class="clearx" title="Clear search" aria-label="Clear search" onclick="clearSearch('recipes')">${ICONS.x}</button>`:""}</div>`
     +ctl("recCat",[["All","All categories"],...REC_CATS.map(c=>[c,c])],F.cat)
     +ctl("recMake",[["All","All recipes"],["ready","Can make now"],["almost","Almost"]],F.make)
     +ctl("recSort",[["make","Sort: Best match"],["az","Sort: Name"],["cat","Sort: Category"]],F.sort)+dirBtn("rec")+`</div>`;
@@ -1344,7 +1561,7 @@ function renderRecipes(v){
       : s.missing.length
         ? `<div class="missing">Missing: <b>${s.missing.map(esc).join(", ")}</b></div>`
         : `<div class="missing" style="color:var(--ok-ink)">You have everything</div>`;
-    h+=`<div class="card ${cls}" onclick="openRecipe('${r.id}')">
+    h+=`<div class="card ${cls}" role="button" tabindex="0" onclick="openRecipe('${r.id}')">
       <div class="row1"><div class="nm">${esc(r.name)}</div>${badge}</div>
       <div class="sub">${r.category?`<span>${esc(r.category)}</span>`:""}${r.servings?`<span>${servStr(r.servings)}</span>`:""}<span>${recipeIngredientCount(r)} ingredients</span>${missingAmounts(r)?`<span class="needsamt">needs amounts</span>`:""}</div>
       ${line}
@@ -1382,7 +1599,7 @@ function openRecipe(id, servOverride){
   let h=`<h3>${esc(r.name)}</h3>
     <div class="sub" style="margin:-6px 0 12px">${r.category?`<span>${esc(r.category)}</span> &middot; `:""}${base>0?servStr(base):""}</div>
     <div class="chips">${s.makeable?`<span class="badge-ok">${ICONS.check}</span><span class="chip ok">You can make this</span>`:s.need?`<span class="chip low">Have ${s.have} of ${s.need} &mdash; missing ${s.missing.length}</span>`:`<span class="chip">No ingredients listed</span>`}</div>`;
-  if(base>0) h+=`<div class="servscale">Scale to <div class="stepper"><button onclick="openRecipe('${r.id}',${cur-1})">&minus;</button><div class="val">${fmtQty(cur)}</div><button onclick="openRecipe('${r.id}',${cur+1})">+</button></div> servings${cur!==base?` <button class="linkbtn" onclick="openRecipe('${r.id}')">reset</button>`:""}</div>`;
+  if(base>0) h+=`<div class="servscale">Scale to <div class="stepper"><button onclick="openRecipe('${r.id}',${cur-1})" aria-label="Fewer servings">&minus;</button><div class="val">${fmtQty(cur)}</div><button onclick="openRecipe('${r.id}',${cur+1})" aria-label="More servings">+</button></div> servings${cur!==base?` <button class="linkbtn" onclick="openRecipe('${r.id}')">reset</button>`:""}</div>`;
   (r.sections||[]).forEach(sec=>{
     const items=(sec.items||[]).map(it=>({optional:!!it.optional, noNut:!!it.noNut, alts:(it.alts||[]).map(a=>({parts:(a.parts||[]).filter(p=>p.name&&p.name.trim())})).filter(a=>a.parts.length)})).filter(it=>it.alts.length);
     if(!items.length) return;
@@ -1485,7 +1702,7 @@ function renderCook(){
       h+=`<div class="cookgroup${row.optional&&!row.used?' off':''}">${head}`;
       if(alt.parts.length) alt.parts.forEach((p,pi)=>{
         h+=`<div class="cookrow"><div style="flex:1"><div class="ck-sub2">${esc(p.name)} &middot; have ${fmtQty(p.have)} ${esc(p.unit||"")}</div></div>
-          <div class="stepper"><button onclick="cookAdj(${i},${pi},-1)">&minus;</button><input class="ck-in" id="ck_${i}_${pi}" type="number" step="any" value="${fmtQty(p.use)}" oninput="cookSet(${i},${pi},this.value)"><button onclick="cookAdj(${i},${pi},1)">+</button></div>
+          <div class="stepper"><button onclick="cookAdj(${i},${pi},-1)" aria-label="Use less">&minus;</button><input class="ck-in" id="ck_${i}_${pi}" type="number" step="any" value="${fmtQty(p.use)}" oninput="cookSet(${i},${pi},this.value)"><button onclick="cookAdj(${i},${pi},1)" aria-label="Use more">+</button></div>
           <span class="ck-u">${esc(p.unit||"")}</span></div>`;
       });
       else h+=`<div class="ck-sub2" style="padding:2px 0;color:var(--muted)">nothing tracked to deduct</div>`;
@@ -1540,8 +1757,8 @@ function restockView(){
     if(parts.length && !parts.some(p=>stockedNames.has(norm(p.name))||ALWAYS_OK.has(norm(p.name)))) untracked.add(reqLabel(q)); }));
   const unt=[...untracked].filter(n=>!rq||norm(n).includes(rq)).sort();
   const showUnt = F.loc==="All" && F.status==="All" && unt.length>0;
-  // inventory and prepped food that is expiring within 3 days (prepped also when already expired;
-  // expired inventory is already on the restock list above). Items you have none of are skipped.
+  // inventory and prepped food expiring within SOON_DAYS (prepped also when already expired;
+  // expired inventory is already on the restock list). Items you have none of are skipped.
   let soon=[];
   if(F.status==="All"||F.status==="SOON"){
     DB.inventory.forEach(i=>{ const dd=daysUntil(i.bestBy); if(dd!==null&&dd>=0&&dd<=SOON_DAYS&&num(i.qty)>0) soon.push({kind:"inv",item:i,dd}); });
@@ -1555,8 +1772,8 @@ function restockView(){
 }
 function renderRestock(v){
   const {F, low, unt, showUnt, soon}=restockView();
-  let h=`<div class="viewhead"><h2>Restock List</h2><span class="count">${low.length} item${low.length===1?"":"s"}</span></div>`;
-  h+=`<div class="tools"><div class="search">${ICONS.search}<input id="rstSearch" placeholder="Search restock&hellip;" value="${esc(search.restock)}">${search.restock?`<button class="clearx" title="clear" onclick="clearSearch('restock')">${ICONS.x}</button>`:""}</div>`
+  let h=`<div class="viewhead"><h2>Restock List</h2><span class="count">${low.length} to restock</span></div>`;
+  h+=`<div class="tools"><div class="search">${ICONS.search}<input id="rstSearch" placeholder="Search restock&hellip;" aria-label="Search restock" value="${esc(search.restock)}">${search.restock?`<button class="clearx" title="Clear search" aria-label="Clear search" onclick="clearSearch('restock')">${ICONS.x}</button>`:""}</div>`
     +ctl("rstLoc",[["All","All locations"],...LOCATIONS.map(l=>[l,l])],F.loc)
     +ctl("rstStatus",[["All","Any status"],["OUT","Out"],["EXPIRED","Expired"],["LOW","Low"],["SOON","Use soon"]],F.status)
     +ctl("rstSort",[["status","Sort: Status"],["name","Sort: Name"],["location","Sort: Location"],["amount","Sort: Amount left"]],F.sort)
@@ -1565,15 +1782,15 @@ function renderRestock(v){
     h+=`<div class="group-h">Use soon (expiring within ${SOON_DAYS} days)</div>`;
     soon.forEach(x=>{ const it=x.item, isPrep=x.kind==="prep";
       const when = x.dd<0 ? `expired ${esc(fmtDate(it.bestBy))}` : x.dd===0 ? "expires today" : x.dd===1 ? "expires tomorrow" : `expires in ${x.dd} days`;
-      const have = isPrep ? servStr(it.servings) : `have ${fmtQty(it.qty)} ${esc(it.unit||"")}`;
-      h+=`<div class="card" style="padding:12px 14px;cursor:pointer;background:${tint(it.category)}" onclick="${isPrep?'editPrep':'editInv'}('${it.id}')" title="Tap to edit"><div class="row1"><div class="nm" style="font-size:16px">${esc(it.name)}</div><span class="chip ${x.dd<0?'out':'low'}">${x.dd<0?'EXPIRED':'USE SOON'}</span></div>
+      const have = isPrep ? servStr(it.servings) : `have ${esc(qtyStr(it))}`;
+      h+=`<div class="card" style="padding:12px 14px;cursor:pointer;background:${tint(it.category)}" onclick="${isPrep?'editPrep':'editInv'}('${it.id}')" role="button" tabindex="0" title="Tap to edit"><div class="row1"><div class="nm" style="font-size:16px">${esc(it.name)}</div><span class="chip ${x.dd<0?'out':'low'}">${x.dd<0?'EXPIRED':'USE SOON'}</span></div>
         <div class="sub"><span>${isPrep?"Prepped":"Inventory"}</span><span${x.dd<0?' class="ingexp"':''}>${when}</span><span>${have}</span>${it.location?`<span>${esc(it.location)}</span>`:""}</div></div>`; });
     if(low.length||showUnt) h+=`<div class="group-h">Restock</div>`;
   }
   if(!low.length && !showUnt && !soon.length) h+= F.status==="SOON" ? empty("restock","Nothing expiring soon","Nothing in Inventory or Prepped expires in the next "+SOON_DAYS+" days.") : empty("restock","All stocked up","Nothing is low or out, and nothing is expiring soon. Nice.");
   low.forEach(i=>{ const st=restockStatus(i);
     h+=`<div class="card" style="padding:12px 14px;background:${tint(i.category)}"><div class="row1"><div class="nm" style="font-size:16px">${esc(i.name)}</div><span class="chip ${st.c}">${st.t}</span></div>
-      <div class="sub"><span>have ${fmtQty(i.qty)} ${esc(i.unit||"")}</span>${isExpired(i)?`<span class="ingexp">expired ${esc(fmtDate(i.bestBy))}</span>`:""}${i.category?`<span>${esc(i.category)}</span>`:""}${i.location?`<span>${esc(i.location)}</span>`:""}</div></div>`; });
+      <div class="sub"><span>have ${esc(qtyStr(i))}</span>${isExpired(i)?`<span class="ingexp">expired ${esc(fmtDate(i.bestBy))}</span>`:""}${i.category?`<span>${esc(i.category)}</span>`:""}${i.location?`<span>${esc(i.location)}</span>`:""}</div></div>`; });
   if(showUnt){
     h+=`<div class="group-h">Not in inventory (needed by recipes)</div>`;
     unt.forEach(n=>{ h+=`<div class="card" style="padding:12px 14px;background:${tint(n)}"><div class="row1"><div class="nm" style="font-size:16px">${esc(n)}</div><span class="chip out">MISSING</span></div></div>`; });
@@ -1627,12 +1844,12 @@ function savePrep(id){
 }
 function editInv(id,pre){
   const i = id?DB.inventory.find(x=>x.id===id):Object.assign({name:"",category:"",qty:1,unit:"",location:"Fridge",dateIn:"",bestBy:"",notes:""},pre||{});
-  const nameField=`<div class="field"><label>Ingredient</label><input id="i_name" type="text" value="${esc(i.name)}" oninput="onIngName(this.value)"></div>`;
-  const catField=`<div class="field"><label>Category ${id?"":"(auto)"}</label><select class="chevsel" id="i_cat" onchange="this.dataset.userset=1">${["",...INV_CATS].map(o=>`<option value="${esc(o)}" ${o===(i.category||"")?"selected":""}>${o?esc(o):"None"}</option>`).join("")}</select></div>`;
-  const locField=`<div class="field"><label>Location ${id?"":"(auto)"}</label><select class="chevsel" id="i_loc" onchange="this.dataset.userset=1">${["",...LOCATIONS].map(o=>`<option value="${esc(o)}" ${o===(i.location||"")?"selected":""}>${o?esc(o):"None"}</option>`).join("")}</select></div>`;
+  const nameField=`<div class="field"><label for="i_name">Ingredient</label><input id="i_name" type="text" value="${esc(i.name)}" oninput="onIngName(this.value)"></div>`;
+  const catField=`<div class="field"><label for="i_cat">Category ${id?"":"(auto)"}</label><select class="chevsel" id="i_cat" onchange="this.dataset.userset=1">${["",...INV_CATS].map(o=>`<option value="${esc(o)}" ${o===(i.category||"")?"selected":""}>${o?esc(o):"None"}</option>`).join("")}</select></div>`;
+  const locField=`<div class="field"><label for="i_loc">Location ${id?"":"(auto)"}</label><select class="chevsel" id="i_loc" onchange="this.dataset.userset=1">${["",...LOCATIONS].map(o=>`<option value="${esc(o)}" ${o===(i.location||"")?"selected":""}>${o?esc(o):"None"}</option>`).join("")}</select></div>`;
   const c=i.conv||{};
   const uopt=(id2,cur)=>`<select class="chevsel" id="${id2}">${UNITS.map(u=>`<option value="${esc(u)}"${normUnit(u)===normUnit(cur||"")&&(u!==""||!cur)?" selected":""}>${u===""?"unit":esc(u)}</option>`).join("")}</select>`;
-  const convField=`<div class="field"><label>Conversion (optional)</label>
+  const convField=`<div class="field"><label for="c_an">Conversion (optional)</label>
     <div class="convrow">
       <input id="c_an" type="number" step="any" placeholder="1" value="${c.an!=null?esc(c.an):""}">
       ${uopt("c_au",c.au||"cup")}
@@ -1647,7 +1864,7 @@ function editInv(id,pre){
   else { const _st=itemPacks(i), _sum=_st.reduce((a,p)=>a+p.size*p.count,0), _tol=Math.max(0.02,num(i.qty)*0.02);
     _lines=(_st.length && Math.abs(_sum-num(i.qty))<=_tol) ? _st.map(p=>({size:fmtQty(p.size),count:_cntDisp(p.count)})) : [{size:fmtQty(num(i.qty)),count:""}]; }
   const _rows=_lines.map((ln,idx)=>packRowHTML(ln.size,ln.count,idx===0,unitOpts,i.unit)).join("");
-  const amtGroup=`<div class="field"><label>Amount <span class="lblhint">\u2014 one line per size; + to add another</span></label>
+  const amtGroup=`<div class="field"><label for="i_amt0">Amount <span class="lblhint">\u2014 one line per size; + to add another</span></label>
     <div id="packList">${_rows}</div>
     <button type="button" class="addpack" onclick="addPackLine()">+ add another size</button>
     <div class="subhint" id="i_amthint"></div></div>`;
@@ -1716,21 +1933,21 @@ function secEditorHTML(){
         <span class="reqctrls">${rDraft.sections.length>1?`<button title="move up" onclick="moveSection(${si},-1)">↑</button><button title="move down" onclick="moveSection(${si},1)">↓</button><button title="remove section" onclick="rmSection(${si})">✕</button>`:""}</span>
       </div>
       ${sec.items.map((it,ii)=>reqHTML(si,ii,it)).join("")}
-      <div class="addline" onclick="addItem(${si})">+ add ingredient</div>
+      <button type="button" class="addline" onclick="addItem(${si})">+ add ingredient</button>
     </div>`).join("")
-    +`<div class="addsec" onclick="addSection()">+ add section</div>`;
+    +`<button type="button" class="addsec" onclick="addSection()">+ add section</button>`;
 }
 function reqHTML(si,ii,it){
   let body="";
   it.alts.forEach((alt,ai)=>{
     if(ai>0) body+=`<div class="orline"><span>or</span></div>`;
     alt.parts.forEach((p,pi)=>{ body+=partRowHTML(si,ii,ai,pi,p); });
-    if(ai>0 || alt.parts.length>1) body+=`<div class="andline"><span class="linkbtn" onclick="addPart(${si},${ii},${ai})">+ and (combine into this substitute)</span></div>`;
+    if(ai>0 || alt.parts.length>1) body+=`<div class="andline"><button type="button" class="linkbtn" onclick="addPart(${si},${ii},${ai})">+ and (combine into this substitute)</button></div>`;
   });
   return `<div class="req">
     <div class="reqbar"><label class="optchk"><input type="checkbox" ${it.optional?"checked":""} onchange="rDraft.sections[${si}].items[${ii}].optional=this.checked"> optional</label><label class="optchk"><input type="checkbox" ${it.noNut?"checked":""} onchange="rDraft.sections[${si}].items[${ii}].noNut=this.checked"> skip nutrition</label><span class="reqctrls"><button title="move up" onclick="moveItem(${si},${ii},-1)">↑</button><button title="move down" onclick="moveItem(${si},${ii},1)">↓</button><button title="remove ingredient" onclick="rmItem(${si},${ii})">✕</button></span></div>
     ${body}
-    <div class="orsubline"><span class="linkbtn" onclick="addAlt(${si},${ii})">+ or (substitute / choice)</span></div>
+    <div class="orsubline"><button type="button" class="linkbtn" onclick="addAlt(${si},${ii})">+ or (substitute / choice)</button></div>
   </div>`;
 }
 function partRowHTML(si,ii,ai,pi,p){
@@ -1773,10 +1990,10 @@ function saveRecipe(){
 }
 function del(kind,id){ const arr=DB[kind]; const it=arr.find(x=>x.id===id); if(!it) return; confirmDialog("Delete \u201c"+(it.name||"this")+"\u201d?","Delete",function(){ DB[kind]=DB[kind].filter(x=>x.id!==id); save(); closeSheet(); render(); toast("Deleted"); }); }
 
-function F(label,id,v,type){ return `<div class="field"><label>${label}</label><input id="${id}" type="${type||'text'}" value="${esc(v)}"></div>`; }
-function Fdate(label,id,v){ return `<div class="field"><label>${label}</label><input id="${id}" type="date" value="${esc(v)}"></div>`; }
-function Ftext(label,id,v){ return `<div class="field"><label>${label}</label><textarea id="${id}">${esc(v)}</textarea></div>`; }
-function Fsel(label,id,opts,cur){ return `<div class="field"><label>${label}</label><select class="chevsel" id="${id}">${opts.map(o=>`<option value="${esc(o)}" ${o===cur?"selected":""}>${o?esc(o):"None"}</option>`).join("")}</select></div>`; }
+function F(label,id,v,type){ return `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type||'text'}" value="${esc(v)}"></div>`; }
+function Fdate(label,id,v){ return `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="date" value="${esc(v)}"></div>`; }
+function Ftext(label,id,v){ return `<div class="field"><label for="${id}">${label}</label><textarea id="${id}">${esc(v)}</textarea></div>`; }
+function Fsel(label,id,opts,cur){ return `<div class="field"><label for="${id}">${label}</label><select class="chevsel" id="${id}">${opts.map(o=>`<option value="${esc(o)}" ${o===cur?"selected":""}>${o?esc(o):"None"}</option>`).join("")}</select></div>`; }
 function saveRow(fn){ window.__save=fn; return `<div class="btnrow"><button class="btn ghost" onclick="closeSheet()">Cancel</button><button class="btn primary" onclick="window.__save()">Save</button></div>`; }
 function val(id){ const el=document.getElementById(id); return el?el.value:""; }
 function today(){ return isoOf(new Date()); }   // local date (not UTC)
@@ -1790,7 +2007,7 @@ function openSheet(html,guard,opts){ opts=opts||{};
   sheetGuard=guard||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show");
   if(top) $("#sheet .sheet-scroll").scrollTop=top;
   sheetSnap=(guard&&!opts.alwaysAsk)?sheetState():null; }
-function closeSheet(){ sheetGuard=null; sheetSnap=null; $("#scrim").classList.remove("show"); }
+function closeSheet(){ sheetGuard=null; sheetSnap=null; $("#scrim").classList.remove("show"); setTimeout(refreshIfStale,0); }
 function leaveSheet(){ if(sheetGuard && (sheetSnap===null || sheetState()!==sheetSnap)) askSave(); else closeSheet(); }
 function confirmDialog(msg,yesLabel,onYes){
   const box=$("#confirmBox");
@@ -1800,7 +2017,7 @@ function confirmDialog(msg,yesLabel,onYes){
   box.querySelector("#cfno").onclick=closeConfirm;
   $("#confirm").classList.add("show");
 }
-function closeConfirm(){ $("#confirm").classList.remove("show"); }
+function closeConfirm(){ $("#confirm").classList.remove("show"); setTimeout(refreshIfStale,0); }
 function askSave(){
   const box=$("#confirmBox");
   box.innerHTML='<div class="cfmsg">Save your changes?</div><div class="btnrow cfsave3"><button class="btn ghost" id="cfkeep">Keep editing</button><button class="btn danger" id="cfdiscard">Discard</button><button class="btn primary" id="cfsave">Save</button></div>';
@@ -1811,7 +2028,11 @@ function askSave(){
 }
 $("#scrim").onclick=e=>{ if(e.target.id==="scrim") leaveSheet(); };
 $("#confirm").onclick=e=>{ if(e.target.id==="confirm") closeConfirm(); };
-document.addEventListener("keydown",e=>{ if(e.key!=="Escape"||e.defaultPrevented) return;   // dropdown/calendar handle their own Escape first
+document.addEventListener("keydown",e=>{
+  /* Enter or Space opens a clickable card, like a button. */
+  if((e.key==="Enter"||e.key===" ") && e.target.matches && e.target.matches('[role="button"]:not(button)')){ e.preventDefault(); e.target.click(); return; }
+  if(e.key!=="Escape"||e.defaultPrevented) return;   // dropdown/calendar handle their own Escape first
+  if($("#menu").classList.contains("show")){ showMenu(false); $("#menuBtn").focus(); return; }
   if($("#confirm").classList.contains("show")){ closeConfirm(); return; }
   if($("#scrim").classList.contains("show")) leaveSheet(); });
 let toastT;
@@ -1820,9 +2041,10 @@ function hideToast(){ $("#toast").classList.remove("show"); }
 
 $("#fab").onclick=()=>{ if(TAB==="prepped")editPrep(null); else if(TAB==="inventory")editInv(null); else if(TAB==="recipes")editRecipe(null); };
 
-$("#menuBtn").onclick=e=>{ e.stopPropagation(); $("#menu").classList.toggle("show"); };
-document.body.onclick=()=>$("#menu").classList.remove("show");
-$("#menu").onclick=e=>{ e.stopPropagation(); const a=e.target.dataset.act; if(!a)return; $("#menu").classList.remove("show");
+function showMenu(on){ $("#menu").classList.toggle("show",on); $("#menuBtn").setAttribute("aria-expanded",on?"true":"false"); }
+$("#menuBtn").onclick=e=>{ e.stopPropagation(); showMenu(!$("#menu").classList.contains("show")); };
+document.body.onclick=()=>showMenu(false);
+$("#menu").onclick=e=>{ e.stopPropagation(); const a=e.target.dataset.act; if(!a)return; showMenu(false);
   if(a==="export")doExport(); if(a==="exporttxt")doExportTxt(); if(a==="import")$("#fileInput").click(); if(a==="about")showAbout(); };
 function clickDownload(a,url){ a.style.display="none"; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); URL.revokeObjectURL(url); },4000); }
 function doExport(){ const blob=new Blob([JSON.stringify(DB,null,2)],{type:"application/json"});
@@ -1851,15 +2073,16 @@ $("#fileInput").onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=
   }catch(err){ toast("That file didn't look right"); } };
   rd.readAsText(f); e.target.value=""; };
 function showAbout(){ openSheet(`<h3>About &amp; sync</h3>
-  <div class="rd-steps">Your data is saved in <b>kitchen_data.json</b>, a file created next to <b>MinKitchen.pyw</b> on your PC. Your phone and PC both read that one file through the app, so they always show the same thing.
+  <div class="rd-steps">Your data is saved in <b>kitchen_data.json</b>, next to <b>MinKitchen.pyw</b> on your PC. Your phone and PC both use that file, so they always match.
 
-To use it on your phone, open MinKitchen on the PC first. Then, on the same WiFi, open this address on your phone: <code id="phoneUrl">\u2026</code>
+<b>Phone:</b> with MinKitchen open on the PC, open <code id="phoneUrl">\u2026</code> on the phone (same WiFi).<span id="pairLine"></span>
 
 MinKitchen stops by itself a few seconds after you close it everywhere.
 
-Use <b>Export my data</b> now and then to save a spare copy somewhere safe.</div>
+Use <b>Export my data</b> now and then to keep a spare copy.</div>
   <div class="btnrow"><button class="btn primary" onclick="closeSheet()">Got it</button></div>`);
-  fetch("phone",{cache:"no-store"}).then(r=>r.json()).then(d=>{ const c=$("#phoneUrl"); if(c&&d.url) c.textContent=d.url; }).catch(()=>{}); }
+  fetch("phone",{cache:"no-store"}).then(r=>r.json()).then(d=>{ const c=$("#phoneUrl"), pl=$("#pairLine"); if(c&&d.url) c.textContent=d.url;
+    if(pl && "code" in d) pl.innerHTML = d.code ? ` The first time, enter this code: <code>${esc(d.code)}</code>` : ` Too many wrong codes were entered. Close MinKitchen and open it again for a new code.`; }).catch(()=>{}); }
 
 /* ---- instruction timers ---- */
 function parseTimers(txt){
@@ -1919,9 +2142,13 @@ function enhanceSelects(root){
     setLabel(); sel.__setLabel=setLabel; sel.addEventListener("change", setLabel);
     btn.addEventListener("click", function(e){ e.preventDefault(); e.stopPropagation(); openCsel(sel, btn); });
     btn.addEventListener("keydown", function(e){ if(_cselActive&&_cselActive.btn===btn) return; const k=e.key, pr=k&&k.length===1&&/\S/.test(k); if(k==="ArrowDown"||k==="ArrowUp"||k==="Home"||k==="End"||pr){ e.preventDefault(); openCsel(sel,btn); if(pr||k==="Home"||k==="End") _cselKey(e); } });
+    linkLabel(sel, btn, lab);
     sel.style.display="none"; sel.parentNode.insertBefore(btn, sel);
   });
 }
+/* The field's label now names the styled button (and says its current value). */
+function linkLabel(field, btn, lab){ const lbl=field.id && document.querySelector('label[for="'+field.id+'"]'); if(!lbl) return;
+  if(!lbl.id) lbl.id=field.id+"_lbl"; lab.id=field.id+"_val"; btn.id=field.id+"_btn"; btn.setAttribute("aria-labelledby",lbl.id+" "+lab.id); lbl.htmlFor=btn.id; }
 let _cselActive=null;
 function _cselHi(i){ if(!_cselActive) return; const A=_cselActive; A.opts.forEach((o,j)=>o.classList.toggle("hl",j===i)); A.hi=i; const el=A.opts[i]; if(el&&el.scrollIntoView) el.scrollIntoView({block:"nearest"}); }
 function chooseCsel(i){ if(!_cselActive) return; const sel=_cselActive.sel, b=_cselActive.btn; if(sel.selectedIndex!==i){ sel.selectedIndex=i; sel.dispatchEvent(new Event("change",{bubbles:true})); } if(sel.__setLabel) sel.__setLabel(); closeCsel(); if(b&&b.focus) b.focus(); }
@@ -1986,6 +2213,7 @@ function enhanceDates(root){
     btn.setAttribute("aria-haspopup","dialog"); btn.setAttribute("aria-expanded","false");
     btn.addEventListener("click", function(e){ e.preventDefault(); e.stopPropagation(); openCal(inp, btn); });
     btn.addEventListener("keydown", function(e){ if(_calActive&&_calActive.inp===inp) return; if(e.key==="ArrowDown"||e.key==="ArrowUp"||e.key==="Enter"||e.key===" "){ e.preventDefault(); openCal(inp,btn); } });
+    linkLabel(inp, btn, lab);
     inp.style.display="none"; inp.parentNode.insertBefore(btn, inp);
   });
 }
@@ -2111,6 +2339,54 @@ window.addEventListener("resize", closeCal);
 })();
 boot();
 
+</script>
+</body>
+</html>
+'''
+
+# Shown to a phone (or any other device) the first time it opens MinKitchen.
+PAIR_HTML = r'''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#dcc9f4">
+<title>MinKitchen</title>
+<style>
+  html{min-height:100%;background:linear-gradient(165deg,#d8eef4 0%,#e6e1fb 46%,#fbe2f0 100%) fixed}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;box-sizing:border-box;color:#241f19;
+    font:600 16px/1.5 'Nunito','Segoe UI',Roboto,Helvetica,Arial,sans-serif}
+  form{background:#fff;border:1px solid #241f19;border-radius:18px;box-shadow:2px 2px 0 #241f19;padding:22px;max-width:340px;width:100%;text-align:center}
+  h1{font-size:21px;margin:0 0 6px}
+  p{color:#5f5648;margin:0 0 16px;font-size:15px}
+  input{width:100%;box-sizing:border-box;font-family:inherit;font-weight:800;font-size:28px;line-height:1;letter-spacing:8px;text-align:center;padding:12px;border:1px solid #241f19;border-radius:12px;color:#241f19}
+  input:focus{outline:none;border-color:#6c6cf2;box-shadow:0 0 0 3px #e5e5fd}
+  button{margin-top:14px;width:100%;padding:12px;font-family:inherit;font-weight:800;font-size:16px;background:#c2e85c;color:#241f19;border:1px solid #241f19;border-radius:12px;box-shadow:1.5px 1.5px 0 #241f19;cursor:pointer}
+  #msg{min-height:22px;margin:12px 0 0;color:#b02a56;font-size:14px}
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>MinKitchen</h1>
+  <p>Enter the code shown on your PC under <b>&#8942;</b> &rsaquo; <b>About &amp; sync</b>.</p>
+  <label for="code" style="position:absolute;left:-9999px">Code</label>
+  <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required autofocus>
+  <button>Connect</button>
+  <p id="msg" role="alert"></p>
+</form>
+<script>
+document.getElementById("f").onsubmit=async function(e){
+  e.preventDefault();
+  const msg=document.getElementById("msg"), inp=document.getElementById("code");
+  msg.textContent="";
+  try{
+    const r=await fetch("pair",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:inp.value})});
+    if(r.ok){ location.replace("./"); return; }
+    const d=await r.json().catch(()=>({}));
+    msg.textContent=d.locked?"Too many wrong codes. Close MinKitchen on the PC, open it again, and use the new code.":"That code didn’t match.";
+    inp.select();
+  }catch(err){ msg.textContent="Can’t reach the PC. Is MinKitchen open there?"; }
+};
 </script>
 </body>
 </html>
