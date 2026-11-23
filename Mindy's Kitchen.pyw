@@ -26,12 +26,15 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 PORT = 8791              # if this ever clashes with another app, change this number and re-run
 CLOSE_AFTER = 15         # seconds the server waits, once every app window is closed, before stopping
 FIRST_WINDOW_WAIT = 90   # seconds to wait for the first app window before giving up and stopping
+LOST_WAIT = 2 * 60 * 60  # a window whose connection dropped without closing (sleep, phone locked)
+                         # keeps Mindy's Kitchen running this long, so it can reconnect
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "kitchen_data.json")
 KEYS = ("prepped", "inventory", "recipes")
@@ -87,7 +90,16 @@ def save_data(obj):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, DATA)          # atomic write - never a half-saved file
+        # Atomic write - never a half-saved file. OneDrive or antivirus can lock the data file
+        # for a moment while they read it, so keep trying for a few seconds.
+        for attempt in range(40):
+            try:
+                os.replace(tmp, DATA)
+                break
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.25)
     finally:
         if os.path.exists(tmp):
             try:
@@ -151,7 +163,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b": connected\n\n")
         self.wfile.flush()
-        self.server.presence.joined()
+        wid = window_id(self.path)
+        self.server.presence.joined(wid)
         try:
             self.connection.settimeout(20)
             while True:
@@ -164,7 +177,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:
             pass
         finally:
-            self.server.presence.left()
+            self.server.presence.dropped(wid)
 
     def do_HEAD(self):
         if self._route() != "/data":
@@ -182,6 +195,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if self._route() == "/bye" and self._same_origin():
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                if 0 < n <= 1024:
+                    self.rfile.read(n)
+            except ValueError:
+                pass
+            self.server.presence.closed(window_id(self.path))
+            self._send(204, b"", "text/plain")
+            return
         if self._route() != "/data":
             self._send(404, "Not found", "text/plain")
             return
@@ -207,6 +230,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 save_data(obj)
                 new_version = version_of(read_raw())
             self._send(200, json.dumps({"ok": True, "version": new_version}), "application/json", new_version)
+        except OSError as e:
+            # Usually OneDrive or antivirus holding the data file. The app tries again.
+            self._send(500, json.dumps({"ok": False, "error": e.strerror or str(e)}), "application/json")
         except Exception:
             self._send(400, '{"ok":false}', "application/json")
 
@@ -227,37 +253,63 @@ def lan_ip():
 
 
 class Presence:
-    """Counts open app windows, and stops the server once none have been open for a while."""
+    """Keeps track of open app windows, and stops the server once none are left.
+
+    A window says goodbye when it really closes. If its connection just drops (the PC slept,
+    the phone locked, Chrome paused the window), it counts as still open for LOST_WAIT, so
+    Mindy's Kitchen keeps running and the window reconnects by itself."""
 
     def __init__(self, stop):
         self._stop = stop
         self._lock = threading.Lock()
-        self._open = 0
-        self._timer = None
-        self._stop_later(FIRST_WINDOW_WAIT)   # in case the app window never opens at all
+        self._live = {}      # window id -> open connections
+        self._lost = {}      # window id -> when its connection dropped without a goodbye
+        self._closed = set() # windows that said goodbye
+        self._empty_since = time.time()
+        self._grace = FIRST_WINDOW_WAIT   # in case the app window never opens at all
+        threading.Thread(target=self._watch, daemon=True).start()
 
-    def _stop_later(self, seconds):
-        self._timer = threading.Timer(seconds, self._stop_if_still_closed)
-        self._timer.daemon = True
-        self._timer.start()
+    def _watch(self):
+        while True:
+            time.sleep(3)
+            with self._lock:
+                now = time.time()
+                for wid, t in list(self._lost.items()):
+                    if now - t > LOST_WAIT:
+                        del self._lost[wid]
+                if self._live or self._lost:
+                    self._empty_since = None
+                    continue
+                if self._empty_since is None:
+                    self._empty_since, self._grace = now, CLOSE_AFTER
+                if now - self._empty_since >= self._grace:
+                    self._stop()
+                    return
 
-    def _stop_if_still_closed(self):
+    def joined(self, wid):
         with self._lock:
-            if self._open == 0:
-                self._stop()
+            self._live[wid] = self._live.get(wid, 0) + 1
+            self._lost.pop(wid, None)
 
-    def joined(self):
+    def dropped(self, wid):
         with self._lock:
-            self._open += 1
-            if self._timer:
-                self._timer.cancel()
-                self._timer = None
+            n = self._live.get(wid, 0) - 1
+            if n > 0:
+                self._live[wid] = n
+                return
+            self._live.pop(wid, None)
+            if wid not in self._closed:
+                self._lost[wid] = time.time()
 
-    def left(self):
+    def closed(self, wid):
         with self._lock:
-            self._open -= 1
-            if self._open == 0:
-                self._stop_later(CLOSE_AFTER)
+            self._closed.add(wid)
+            self._lost.pop(wid, None)
+
+
+def window_id(path):
+    wid = (parse_qs(urlsplit(path).query).get("id") or [""])[0]
+    return wid[:40] if wid.isalnum() else "unknown"
 
 
 class Server(socketserver.ThreadingTCPServer):
@@ -781,7 +833,8 @@ async function boot(){
     initChrome(); render();
     /* Lets the PC know this window is open. When every window has closed, Mindy's Kitchen
        stops by itself. (It reconnects by itself after a reload.) */
-    new EventSource("alive");
+    new EventSource("alive?id="+WIN_ID);
+    window.addEventListener("pagehide",function(e){ if(!e.persisted) navigator.sendBeacon("bye?id="+WIN_ID); });
   }catch(e){ showConnError(false); }
 }
 function ensureIds(){
@@ -794,6 +847,7 @@ function ensureIds(){
     (r.sections||[]).forEach(sec=>(sec.items||[]).forEach(it=>{ (it.alts||[]).forEach((a,ai)=>{ if(a && !a.parts) it.alts[ai]={parts:[{name:a.name||"",amount:a.amount||"",prep:a.prep||""}]}; }); }));
   });
 }
+const WIN_ID=uid();
 let saveTimer=null,saving=false,dirty=false;
 function save(){ dirty=true; clearTimeout(saveTimer); saveTimer=setTimeout(flush,250); }
 async function flush(){
@@ -802,7 +856,9 @@ async function flush(){
   try{ r=await fetch("data",{method:"POST",headers:{"Content-Type":"application/json","X-Data-Version":DATA_VER},body:JSON.stringify(DB)}); }
   catch(e){ r=null; }
   if(r && r.status===409){ saving=false; dirty=false; await reloadFromServer(); toast("Changed on another device \u2014 reloaded. Please redo your last change."); return; }
-  if(!r || !r.ok){ dirty=true; saving=false; toast("Couldn\u2019t save \u2014 open Mindy\u2019s Kitchen on the PC again"); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
+  if(!r || !r.ok){ dirty=true; saving=false;
+    let why=""; if(r){ try{ why=(await r.json()).error||""; }catch(e){} }
+    toast(r ? "Couldn\u2019t save yet"+(why?" ("+why+")":"")+" \u2014 trying again" : "Couldn\u2019t save \u2014 open Mindy\u2019s Kitchen on the PC again"); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
   try{ DATA_VER=(await r.json()).version||r.headers.get("X-Data-Version")||DATA_VER; }catch(e){}
   saving=false; if(dirty) flush();
 }

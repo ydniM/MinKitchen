@@ -9,7 +9,7 @@ Keeps track of prepped food, kitchen inventory and recipes. It runs on the PC, a
 3. Double-click `Make Shortcut.bat` to add Mindy's Kitchen to the Start menu.
 4. Open Mindy's Kitchen from the Start menu. It opens in its own Chrome window.
 
-When you close the window, Mindy's Kitchen stops by itself a few seconds later.
+When you close the window, Mindy's Kitchen stops by itself a few seconds later. If the PC sleeps or your phone locks with the app open, it keeps running so the app can pick up where it left off.
 
 To open it on your phone, keep it open on the PC, then open the menu (the three dots) and click **About & sync**. Type the address shown there into your phone's browser. If Windows asks whether to let Python through the firewall, allow it on private networks, or the phone won't be able to connect.
 
