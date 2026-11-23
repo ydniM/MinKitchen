@@ -22,6 +22,7 @@ import os
 import socket
 import shutil
 import socketserver
+import stat
 import subprocess
 import sys
 import tempfile
@@ -92,6 +93,12 @@ def save_data(obj):
             json.dump(obj, f, ensure_ascii=False, indent=2)
         # Atomic write - never a half-saved file. OneDrive or antivirus can lock the data file
         # for a moment while they read it, so keep trying for a few seconds.
+        # A read-only data file can't be replaced, and the app should always be able to save.
+        if os.path.exists(DATA) and not os.access(DATA, os.W_OK):
+            try:
+                os.chmod(DATA, stat.S_IREAD | stat.S_IWRITE)
+            except OSError:
+                pass
         for attempt in range(40):
             try:
                 os.replace(tmp, DATA)
