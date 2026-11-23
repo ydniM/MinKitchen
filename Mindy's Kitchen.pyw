@@ -848,7 +848,7 @@ function ensureIds(){
   });
 }
 const WIN_ID=uid();
-let saveTimer=null,saving=false,dirty=false;
+let saveTimer=null,saving=false,dirty=false,savedMsg="";
 function save(){ dirty=true; clearTimeout(saveTimer); saveTimer=setTimeout(flush,250); }
 async function flush(){
   if(saving) return; saving=true; dirty=false; clearTimeout(saveTimer);
@@ -858,10 +858,23 @@ async function flush(){
   if(r && r.status===409){ saving=false; dirty=false; await reloadFromServer(); toast("Changed on another device \u2014 reloaded. Please redo your last change."); return; }
   if(!r || !r.ok){ dirty=true; saving=false;
     let why=""; if(r){ try{ why=(await r.json()).error||""; }catch(e){} }
-    toast(r ? "Couldn\u2019t save yet"+(why?" ("+why+")":"")+" \u2014 trying again" : "Couldn\u2019t save \u2014 open Mindy\u2019s Kitchen on the PC again"); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
+    saveProblem(r ? "Not saved \u2014 the PC couldn\u2019t write kitchen_data"+(why?" ("+why+")":"")+". Trying again\u2026" : "Not saved \u2014 Mindy\u2019s Kitchen isn\u2019t running on the PC. Open it there; this will save by itself."); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
   try{ DATA_VER=(await r.json()).version||r.headers.get("X-Data-Version")||DATA_VER; }catch(e){}
-  saving=false; if(dirty) flush();
+  saving=false; saveProblem("");
+  if(savedMsg){ toast(savedMsg); savedMsg=""; }
+  if(dirty) flush();
 }
+/* A bar that stays on screen while changes aren't saved, with the reason. */
+function saveProblem(msg){
+  let bar=document.getElementById("saveBar");
+  if(!msg){ if(bar) bar.remove(); return; }
+  if(!bar){ bar=document.createElement("div"); bar.id="saveBar";
+    bar.style.cssText="position:fixed;left:12px;right:12px;top:12px;z-index:9999;background:#f78aa2;color:#241f19;border:2px solid #241f19;border-radius:14px;padding:10px 14px;font-weight:700;box-shadow:2px 2px 0 #241f19";
+    document.body.appendChild(bar); }
+  bar.textContent=msg;
+}
+/* Warn before closing the window with changes that haven't saved yet. */
+window.addEventListener("beforeunload",function(e){ if(dirty||saving){ e.preventDefault(); e.returnValue=""; } });
 /* Load the latest data from the PC (used after another device saved). Closes any open form. */
 async function reloadFromServer(){
   try{ const r=await fetch("data",{cache:"no-store"}); if(!r.ok) return false;
@@ -1603,7 +1616,7 @@ function savePrep(id){
   if(id){ const t=DB.prepped.find(x=>x.id===id); Object.assign(t,o);
     if(o.servings>num(t.startServings)) t.startServings=o.servings; if(t.startServings===undefined) t.startServings=o.servings; delete t.alertAt; }
   else { o.id=uid(); o.startServings=o.servings; DB.prepped.push(o); }
-  save(); closeSheet(); render(); toast("Saved");
+  savedMsg="Saved"; save(); closeSheet(); render();
 }
 function editInv(id,pre){
   const i = id?DB.inventory.find(x=>x.id===id):Object.assign({name:"",category:"",qty:1,unit:"",location:"Fridge",dateIn:"",bestBy:"",notes:""},pre||{});
@@ -1661,7 +1674,7 @@ function saveInv(id){
     delete t.each;
     if(o.qty>num(t.startQty)||t.startQty===undefined) t.startQty=o.qty; delete t.alertAt; }
   else { o.id=uid(); o.startQty=o.qty; DB.inventory.push(o); }
-  save(); closeSheet(); render(); toast("Saved");
+  savedMsg="Saved"; save(); closeSheet(); render();
 }
 let rDraft=null;
 function blankPart(){ return {name:"",amount:"",prep:""}; }
@@ -1749,7 +1762,7 @@ function saveRecipe(){
   const o={name, category:val("r_cat"), servings:val("r_serv"), instructions:val("r_instr").trim(), notes:val("r_notes").trim(), sections};
   if(sources.length) o.sources=sources;
   if(rDraft.id){ const t=DB.recipes.find(x=>x.id===rDraft.id); Object.assign(t,o); if(!sources.length) delete t.sources; delete t.source; } else { o.id=uid(); DB.recipes.push(o); }
-  save(); closeSheet(); render(); toast("Saved");
+  savedMsg="Saved"; save(); closeSheet(); render();
 }
 function del(kind,id){ const arr=DB[kind]; const it=arr.find(x=>x.id===id); if(!it) return; confirmDialog("Delete \u201c"+(it.name||"this")+"\u201d?","Delete",function(){ DB[kind]=DB[kind].filter(x=>x.id!==id); save(); closeSheet(); render(); toast("Deleted"); }); }
 
