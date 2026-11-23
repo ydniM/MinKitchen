@@ -41,6 +41,9 @@ import webbrowser
 from urllib.parse import urlsplit, parse_qs
 
 PORT = 8791              # if this ever clashes with another app, change this number and re-run
+PHONE_PORT = 80          # the standard web port, so the phone's address has no ":8791" (an installed
+                         # phone app opens in a Chrome tab instead of its own window on other ports).
+                         # If another program already uses it, the phone just uses PORT instead.
 CLOSE_AFTER = 15         # seconds the server waits, once every app window is closed, before stopping
 FIRST_WINDOW_WAIT = 90   # seconds to wait for the first app window before giving up and stopping
 LOST_WAIT = 2 * 60 * 60  # a window whose connection dropped without closing (sleep, phone locked)
@@ -279,7 +282,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # There's no console window to print to, so the app shows the reason instead.
                 self._send(500, json.dumps({"ok": False, "error": str(e)}), "application/json")
         elif route == "/phone":
-            info = {"url": "http://%s:%d" % (lan_ip(), PORT)}
+            phone_port = getattr(self.server, "phone_port", PORT)
+            info = {"url": "http://%s%s" % (lan_ip(), "" if phone_port == 80 else ":%d" % phone_port)}
             if self._from_this_pc():
                 info["code"] = None if Pairing.wrong >= MAX_CODE_TRIES else Pairing.code
             self._send(200, json.dumps(info), "application/json")
@@ -588,15 +592,32 @@ def main():
         server.key = phone_key()
     except OSError:
         server.key = secrets.token_hex(32)   # can't save it: phones just re-enter the code next time
+    servers = [server]
+    server.phone_port = PORT
+    try:
+        phone = Server(("0.0.0.0", PHONE_PORT), Handler)
+        phone.key = server.key
+        servers.append(phone)
+        server.phone_port = phone.phone_port = PHONE_PORT
+    except OSError:
+        pass     # something else uses it; the phone uses PORT instead
+    def stop():
+        for s in servers:
+            s.shutdown()
     # shutdown() waits for the server loop to finish, so it runs on its own thread.
-    server.presence = Presence(lambda: threading.Thread(target=server.shutdown).start())
+    presence = Presence(lambda: threading.Thread(target=stop).start())
+    for s in servers:
+        s.presence = presence
+    for s in servers[1:]:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
     threading.Timer(1.0, open_app).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
+        for s in servers:
+            s.server_close()
 
 
 # ---------------------------------------------------------------- the app (HTML/CSS/JS) ----

@@ -8,7 +8,7 @@
 
 **Phone:** with MinKitchen open on the PC, go to the menu, **About & sync**. Type the address shown into the phone's browser, then enter the code shown there (only needed once per phone). If Windows asks about the firewall, allow Python on private networks.
 
-**Install on the phone (own window, no address bar):** in Chrome, go to `chrome://flags`, find **Insecure origins treated as secure**, enter the address (like `http://192.168.1.11:8791`), set it to **Enabled**, and tap **Relaunch**. Then open the address, tap **⋮**, **Add to home screen**, **Install**. If the PC's address ever changes, update the flag.
+**Install on the phone (own window, no address bar):** in Chrome, go to `chrome://flags`, find **Insecure origins treated as secure**, enter the address (like `http://192.168.1.11`), set it to **Enabled**, and tap **Relaunch**. Then open the address, tap **⋮**, **Add to home screen**, **Install**. If the PC's address ever changes, update the flag.
 
 Data is in `kitchen_data.json`. `MinKitchen Phone Key.txt` remembers paired phones; delete it to unpair them all.
 
