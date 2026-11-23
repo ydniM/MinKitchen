@@ -8,29 +8,31 @@ pause
 exit /b
 #>
 
-# Makes the "Mindy's Kitchen" shortcut in your Start menu. It starts Mindy's Kitchen.pyw,
+# Makes the "MinKitchen" shortcut in your Start menu. It starts MinKitchen.pyw,
 # and the app opens in its own Chrome window. Run it again any time the shortcut goes
 # missing, or after moving this folder. Keep this file in the same folder as
-# Mindy's Kitchen.pyw.
+# MinKitchen.pyw.
 
 $folder = [System.IO.Path]::GetDirectoryName($env:SELF)
-$app = Join-Path $folder "Mindy's Kitchen.pyw"
-$icon = Join-Path $folder "Mindy's Kitchen Icon.ico"
+$app = Join-Path $folder "MinKitchen.pyw"
+$icon = Join-Path $folder "MinKitchen Icon.ico"
 
 if (-not (Test-Path -LiteralPath $app)) {
   Write-Host ""
-  Write-Host "  Couldn't find Mindy's Kitchen.pyw next to this file."
-  Write-Host "  Keep Make Shortcut.bat in the same folder as Mindy's Kitchen.pyw, then try again."
+  Write-Host "  Couldn't find MinKitchen.pyw next to this file."
+  Write-Host "  Keep Make Shortcut.bat in the same folder as MinKitchen.pyw, then try again."
   return
 }
 
 $shell = New-Object -ComObject WScript.Shell
-$lnk = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) "Mindy's Kitchen.lnk"))
+$old = Join-Path ([Environment]::GetFolderPath('Programs')) "Mindy's Kitchen.lnk"
+if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old }   # from before the rename
+$lnk = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) "MinKitchen.lnk"))
 $lnk.TargetPath = $app
 $lnk.WorkingDirectory = $folder
 if (Test-Path -LiteralPath $icon) { $lnk.IconLocation = $icon }
 $lnk.Save()
 
 Write-Host ""
-Write-Host "  Done. Mindy's Kitchen is in your Start menu (under All apps, or search for it)."
+Write-Host "  Done. MinKitchen is in your Start menu (under All apps, or search for it)."
 Write-Host "  It opens: $app"

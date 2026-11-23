@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Mindy's Kitchen - the whole app lives in this one file.
+MinKitchen - the whole app lives in this one file.
 
 Open it from the Start menu shortcut (made by Make Shortcut.bat), or double-click this file.
 The app opens in its own Chrome window (or a normal browser tab if Chrome isn't installed),
@@ -35,7 +35,7 @@ PORT = 8791              # if this ever clashes with another app, change this nu
 CLOSE_AFTER = 15         # seconds the server waits, once every app window is closed, before stopping
 FIRST_WINDOW_WAIT = 90   # seconds to wait for the first app window before giving up and stopping
 LOST_WAIT = 2 * 60 * 60  # a window whose connection dropped without closing (sleep, phone locked)
-                         # keeps Mindy's Kitchen running this long, so it can reconnect
+                         # keeps MinKitchen running this long, so it can reconnect
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "kitchen_data.json")
 KEYS = ("prepped", "inventory", "recipes")
@@ -264,7 +264,7 @@ class Presence:
 
     A window says goodbye when it really closes. If its connection just drops (the PC slept,
     the phone locked, Chrome paused the window), it counts as still open for LOST_WAIT, so
-    Mindy's Kitchen keeps running and the window reconnects by itself."""
+    MinKitchen keeps running and the window reconnects by itself."""
 
     def __init__(self, stop):
         self._stop = stop
@@ -330,7 +330,7 @@ def show_message(text):
     """A Windows message box, since there's no console window to print to."""
     if sys.platform.startswith("win"):
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None, text, "Mindy's Kitchen", 0x40)
+        ctypes.windll.user32.MessageBoxW(None, text, "MinKitchen", 0x40)
     else:
         print(text)
 
@@ -375,7 +375,7 @@ def open_app():
 
 
 def kitchen_already_running():
-    """True if the program on our port is Mindy's Kitchen (not some other app)."""
+    """True if the program on our port is MinKitchen (not some other app)."""
     try:
         conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=3)
         conn.request("HEAD", "/data")
@@ -396,7 +396,7 @@ def main():
             open_app()
             return
         show_message("Port %d is already in use by another program.\n\n"
-                     "Close that program, or change PORT near the top of Mindy's Kitchen.pyw, "
+                     "Close that program, or change PORT near the top of MinKitchen.pyw, "
                      "then try again." % PORT)
         return
     # shutdown() waits for the server loop to finish, so it runs on its own thread.
@@ -419,7 +419,7 @@ APP_HTML = r'''<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#dcc9f4">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20x%3D%221.4%22%20y%3D%221.4%22%20width%3D%2229.2%22%20height%3D%2229.2%22%20rx%3D%228%22%20fill%3D%22%236c6cf2%22%20stroke%3D%22%23241f19%22%20stroke-width%3D%222.4%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M10%207.5c-.9%201.3%20.9%202.3%200%203.6%22%2F%3E%3Cpath%20d%3D%22M16%207c-.9%201.3%20.9%202.3%200%203.6%22%2F%3E%3Cpath%20d%3D%22M22%207.5c-.9%201.3%20.9%202.3%200%203.6%22%2F%3E%3Cpath%20d%3D%22M6.5%2017h19a9.5%209.5%200%200%201-19%200z%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
-<title>Mindy's Kitchen</title>
+<title>MinKitchen</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap');
   :root{
@@ -741,7 +741,7 @@ body.timer-on .fab{bottom:146px}
 
 <header>
   <span class="brandicon" id="brandIcon"></span>
-  <div class="title">Mindy's Kitchen</div>
+  <div class="title">MinKitchen</div>
   <button id="menuBtn" title="Menu"></button>
 </header>
 <div class="menuwrap" id="menu">
@@ -838,7 +838,7 @@ async function boot(){
     DB=await r.json(); ensureIds();
     document.getElementById("cover").style.display="none";
     initChrome(); render();
-    /* Lets the PC know this window is open. When every window has closed, Mindy's Kitchen
+    /* Lets the PC know this window is open. When every window has closed, MinKitchen
        stops by itself. (It reconnects by itself after a reload.) */
     new EventSource("alive?id="+WIN_ID);
     window.addEventListener("pagehide",function(e){ if(!e.persisted) navigator.sendBeacon("bye?id="+WIN_ID); });
@@ -865,7 +865,7 @@ async function flush(){
   if(r && r.status===409){ saving=false; dirty=false; await reloadFromServer(); toast("Changed on another device \u2014 reloaded. Please redo your last change."); return; }
   if(!r || !r.ok){ dirty=true; saving=false;
     let why=""; if(r){ try{ why=(await r.json()).error||""; }catch(e){} }
-    saveProblem(r ? "Not saved \u2014 the PC couldn\u2019t write kitchen_data"+(why?" ("+why+")":"")+". Trying again\u2026" : "Not saved \u2014 Mindy\u2019s Kitchen isn\u2019t running on the PC. Open it there; this will save by itself."); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
+    saveProblem(r ? "Not saved \u2014 the PC couldn\u2019t write kitchen_data"+(why?" ("+why+")":"")+". Trying again\u2026" : "Not saved \u2014 MinKitchen isn\u2019t running on the PC. Open it there; this will save by itself."); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); return; }
   try{ DATA_VER=(await r.json()).version||r.headers.get("X-Data-Version")||DATA_VER; }catch(e){}
   saving=false; saveProblem("");
   if(savedMsg){ toast(savedMsg); savedMsg=""; }
@@ -907,7 +907,7 @@ function showConnError(badFile,why){
   </div>` : `<div class="box">
     <div style="color:var(--accent);width:56px;height:56px;margin:0 auto 14px">${ICONS.prepped}</div>
     <h2>Can't reach your kitchen</h2>
-    <p>Open Mindy's Kitchen on your PC (from the Start menu), then try again. It needs to be open on the PC for your phone to reach it.</p>
+    <p>Open MinKitchen on your PC (from the Start menu), then try again. It needs to be open on the PC for your phone to reach it.</p>
     <div class="btnrow"><button class="btn primary" onclick="location.reload()">Try again</button></div>
   </div>`;
 }
@@ -1426,7 +1426,7 @@ function recipePrintHTML(r){
   const notes=(r.notes&&r.notes.trim())?`<h2>Notes</h2><div class="pinstr">${esc(r.notes.trim()).replace(/\n/g,"<br>")}</div>`:"";
   const nut=recipeNutrition(r); const nutLine=nut?`<div class="pnut">Per serving (estimated): ${Math.round(nut.kcal)} cal \u00b7 ${Math.round(nut.p)}g protein \u00b7 ${Math.round(nut.c)}g carbs \u00b7 ${Math.round(nut.f)}g fat \u00b7 ${Math.round(nut.sodium)}mg sodium</div>`:"";
   const srcs=recipeSources(r); const srcBlock=srcs.length?`<h2>Source${srcs.length>1?"s":""}</h2><div class="psrc">${srcs.map(v=>esc(v)).join("<br>")}</div>`:"";
-  return `<div class="psheet"><h1>${esc(r.name||"Recipe")}</h1>${meta?`<div class="pmeta">${esc(meta)}</div>`:""}${nutLine}<h2>Ingredients</h2><ul class="ping">${ing}</ul>${instr}${notes}${srcBlock}<div class="pfoot">Mindy\u2019s Kitchen</div></div>`;
+  return `<div class="psheet"><h1>${esc(r.name||"Recipe")}</h1>${meta?`<div class="pmeta">${esc(meta)}</div>`:""}${nutLine}<h2>Ingredients</h2><ul class="ping">${ing}</ul>${instr}${notes}${srcBlock}<div class="pfoot">MinKitchen</div></div>`;
 }
 function printRecipe(id){ const r=DB.recipes.find(x=>x.id===id); if(!r) return; let pa=document.getElementById("printArea"); if(!pa){ pa=document.createElement("div"); pa.id="printArea"; document.body.appendChild(pa); } pa.innerHTML=recipePrintHTML(r);
   const orig=document.title; document.title=(r.name||"Recipe").replace(/[\/\\]+/g," ").trim()||"Recipe";   // browser uses document.title as the default PDF filename
@@ -1827,10 +1827,10 @@ $("#menu").onclick=e=>{ e.stopPropagation(); const a=e.target.dataset.act; if(!a
 function clickDownload(a,url){ a.style.display="none"; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); URL.revokeObjectURL(url); },4000); }
 function doExport(){ const blob=new Blob([JSON.stringify(DB,null,2)],{type:"application/json"});
   const url=URL.createObjectURL(blob), a=document.createElement("a");
-  a.href=url; a.download="mindys-kitchen-data-"+today()+".json"; clickDownload(a,url); toast("Exported \u2014 save it to Google Drive"); }
+  a.href=url; a.download="minkitchen-data-"+today()+".json"; clickDownload(a,url); toast("Exported \u2014 save it to Google Drive"); }
 function doExportTxt(){
   const L=[], line=x=>L.push(x); const by=(a,b)=>((a.name||"").toLowerCase()<(b.name||"").toLowerCase()?-1:1);
-  line("MINDY'S KITCHEN"); line("saved "+fmtDate(today())); line("");
+  line("MINKITCHEN"); line("saved "+fmtDate(today())); line("");
   line("PREPPED FOOD ("+DB.prepped.length+")"); line("-------------------------");
   DB.prepped.slice().sort(by).forEach(p=>{ line("- "+p.name+"  \u2014  "+fmtQty(p.servings)+" servings"+(p.category?", "+p.category:"")+(p.location?", "+p.location:"")+(p.dateMade?", made "+fmtDate(p.dateMade):"")+(p.bestBy?", best by "+fmtDate(p.bestBy):"")); if(p.notes) line("    note: "+p.notes); });
   line(""); line("INVENTORY ("+DB.inventory.length+")"); line("-------------------------");
@@ -1842,7 +1842,7 @@ function doExportTxt(){
     if(r.notes) line("  Notes: "+r.notes);
   });
   const blob=new Blob([L.join("\n")],{type:"text/plain"}), url=URL.createObjectURL(blob), a=document.createElement("a");
-  a.href=url; a.download="mindys-kitchen-"+today()+".txt"; clickDownload(a,url); toast("Readable list downloaded"); }
+  a.href=url; a.download="minkitchen-"+today()+".txt"; clickDownload(a,url); toast("Readable list downloaded"); }
 $("#fileInput").onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=new FileReader();
   rd.onload=()=>{ try{ const d=JSON.parse(rd.result);
     if(!d.prepped||!d.inventory||!d.recipes) throw 0;
@@ -1851,11 +1851,11 @@ $("#fileInput").onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=
   }catch(err){ toast("That file didn't look right"); } };
   rd.readAsText(f); e.target.value=""; };
 function showAbout(){ openSheet(`<h3>About &amp; sync</h3>
-  <div class="rd-steps">Your data is saved in <b>kitchen_data.json</b>, a file created next to <b>Mindy\u2019s Kitchen.pyw</b> on your PC. Your phone and PC both read that one file through the app, so they always show the same thing.
+  <div class="rd-steps">Your data is saved in <b>kitchen_data.json</b>, a file created next to <b>MinKitchen.pyw</b> on your PC. Your phone and PC both read that one file through the app, so they always show the same thing.
 
-To use it on your phone, open Mindy\u2019s Kitchen on the PC first. Then, on the same WiFi, open this address on your phone: <code id="phoneUrl">\u2026</code>
+To use it on your phone, open MinKitchen on the PC first. Then, on the same WiFi, open this address on your phone: <code id="phoneUrl">\u2026</code>
 
-Mindy\u2019s Kitchen stops by itself a few seconds after you close it everywhere.
+MinKitchen stops by itself a few seconds after you close it everywhere.
 
 Use <b>Export my data</b> now and then to save a spare copy somewhere safe.</div>
   <div class="btnrow"><button class="btn primary" onclick="closeSheet()">Got it</button></div>`);
@@ -2121,4 +2121,4 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:
-        show_message("Mindy's Kitchen couldn't start.\n\n%s" % e)
+        show_message("MinKitchen couldn't start.\n\n%s" % e)
