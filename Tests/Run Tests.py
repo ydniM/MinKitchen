@@ -192,6 +192,31 @@ def phone_needs_the_code(k):
 
 
 @test
+def phone_always_installs_from_the_address_without_a_port(k):
+    import http.client
+    import threading
+    app = load_app(APP)
+
+    def ask(from_pc, phone_port):
+        app.Handler._from_this_pc = lambda self: from_pc
+        server.phone_port = phone_port
+        c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+        c.request("GET", "/", headers={"Host": "192.168.1.11:8791"})
+        r = c.getresponse()
+        return r.status, r.getheader("Location"), r.read().decode()
+
+    with app.Server(("127.0.0.1", 0), app.Handler) as server:
+        server.key = "x" * 64
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        same(ask(False, 80)[:2], (302, "http://192.168.1.11/"))
+        same(ask(True, 80)[0], 200)             # the PC's own window stays put
+        status, _, page = ask(False, 8791)      # port 80 was taken, so there's nowhere to send it
+        same(status, 200)
+        assert 'rel="manifest"' in page, "installing from the code page makes a plain shortcut"
+        server.shutdown()
+
+
+@test
 def odd_pairing_code_gets_an_answer(k):
     same(k.request("pair", "POST", '{"code":"١٢٣"}'.encode(), X_Test_Phone="1")[0], 403)
 

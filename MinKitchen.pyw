@@ -241,6 +241,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (ValueError, OSError):
             return False
 
+    def _on_wrong_port(self):
+        """A phone that typed ":8791" is sent to the address without it, because an app installed
+        from an address with a port opens in a Chrome tab (see PHONE_PORT)."""
+        return (self.server.server_address[1] != PHONE_PORT and not self._from_this_pc()
+                and getattr(self.server, "phone_port", PORT) == PHONE_PORT)
+
     def _paired(self):
         jar = http.cookies.SimpleCookie()
         try:
@@ -268,6 +274,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         route, access = self._route(), self._access()
         if access == "no":
             self._send(403, "Not allowed", "text/plain")
+        elif route in ("/", "/index.html") and self._on_wrong_port():
+            self.send_response(302)
+            self.send_header("Location", "http://%s/" % urlsplit("//" + self.headers["Host"]).hostname)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
         elif route in INSTALL_FILES:
             body, ctype = INSTALL_FILES[route]     # no data in these, so a phone can get them before pairing
             self._send(200, body, ctype)
@@ -2817,6 +2829,7 @@ PAIR_HTML = r'''<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#e3c2f7">
+<link rel="manifest" href="manifest.webmanifest">
 <title>MinKitchen</title>
 <style>
   @font-face{font-family:'Vollkorn';font-weight:400 900;font-display:swap;src:url(vollkorn.woff2) format('woff2')}
