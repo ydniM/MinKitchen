@@ -670,11 +670,21 @@ APP_HTML = r'''<!DOCTYPE html>
   body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(var(--page) 90px,var(--mid) 55%,var(--tab) 95%)}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html{min-height:100%;background:var(--page);overflow-x:clip}
-  /* No scrollbars: #scrollCue shows where you are while you scroll, then fades (see scrollCue). */
-  *{scrollbar-width:none}
-  *::-webkit-scrollbar{display:none}
-  #scrollCue{position:fixed;width:5px;border-radius:3px;background:var(--field);opacity:0;transition:opacity .25s;pointer-events:none;z-index:9998}
-  #scrollCue.on{opacity:1}
+  /* The browser's own scrollbars, so they can always be clicked and dragged. They're 14px wide to
+     grab, but the transparent border makes the bar itself look 8px wide. Phones keep their own. */
+  @media (hover:hover) and (pointer:fine){
+    *::-webkit-scrollbar{width:14px;height:14px}
+    *::-webkit-scrollbar-track,*::-webkit-scrollbar-corner{background:transparent}
+    *::-webkit-scrollbar-thumb{min-width:44px;min-height:44px;border:3px solid transparent;border-radius:7px;background:rgba(28,26,31,.55) padding-box}
+    *::-webkit-scrollbar-thumb:hover,*::-webkit-scrollbar-thumb:active{background-color:rgba(28,26,31,.75)}
+    /* The page's bar sits beside the colors above, not on them, so its track repeats them, and the
+       dark layer behind a form. The track is always there, so nothing moves sideways between tabs. */
+    html{overflow-y:scroll}
+    body::-webkit-scrollbar-track{background:linear-gradient(var(--shade,transparent),var(--shade,transparent)),linear-gradient(var(--page) 90px,var(--mid) 55%,var(--tab) 95%)}
+    body:has(.scrim.show){--shade:rgba(28,26,31,.55)}
+    .sheet-scroll::-webkit-scrollbar-track{margin-block:12px}
+    .cselpop::-webkit-scrollbar-track{margin-block:6px}
+  }
   body{margin:0;color:var(--ink);font-family:'Hanken Grotesk','Segoe UI',Roboto,Helvetica,Arial,sans-serif;
     font-size:16px;line-height:1.45;font-weight:500;padding-bottom:150px;overflow-x:clip;max-width:100%}
   h1,h2,h3{margin:0}
@@ -982,17 +992,18 @@ APP_HTML = r'''<!DOCTYPE html>
   }
   /* ---- PC: tabs move up into the top bar, rows go on one line ---- */
   @media(min-width:800px){
-    header{height:72px;padding:0 max(16px,calc(50vw - 532px)) 0 max(16px,calc(50vw - 524px))}
+    header{height:72px;padding:0 max(16px,calc(50% - 532px)) 0 max(16px,calc(50% - 524px))}
     header .title{font-size:27px}
     nav{top:0;bottom:auto;left:50%;right:auto;transform:translateX(-50%);height:72px;align-items:center;background:none;border:none;padding:0;gap:2px}
     nav button{flex:none;flex-direction:row;gap:7px;padding:5px 14px 5px 9px;font-size:16px;color:var(--ink)}
     nav button:hover{background:rgba(28,26,31,.08)}
     nav button.active{background:var(--card);color:var(--ink)}
-    .menuwrap{top:64px;right:max(16px,calc(50vw - 532px))}
-    main{padding-top:14px}
+    .menuwrap{top:64px;right:max(16px,calc(50% - 532px))}
+    main{padding:14px 16px 0}
+    /* Room to scroll the last row clear of the Add button. */
     body{padding-bottom:90px}
     .viewhead{margin-bottom:18px}
-    .fab{right:max(24px,calc(50vw - 524px));bottom:28px}
+    .fab{right:max(24px,calc(50% - 524px));bottom:28px}
     #toast{bottom:36px} #timerBar{bottom:20px} body.timer-on .fab,body.timer-on #toast{bottom:96px}
     body.timer-on{padding-bottom:160px}
     .item{grid-template-columns:44px minmax(0,1fr) auto auto}
@@ -1003,6 +1014,8 @@ APP_HTML = r'''<!DOCTYPE html>
     .item .stock{text-align:left}
     .cols{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;align-items:start} .cols>div>.group-h:first-child{margin-top:0}
   }
+  /* Cards sit two to a row from here up, so an odd last one leaves the button's corner empty. */
+  @media(min-width:940px){body:not(.timer-on):has(#view>.shelf:last-child>.card:last-child:nth-child(odd)){padding-bottom:28px}}
   @media(min-width:800px) and (max-width:999px){nav{left:auto;right:64px;transform:none}}
   @media(min-width:640px){.scrim{align-items:center}.sheet{border-radius:16px}}
   @media(prefers-reduced-motion:reduce){*{transition:none !important}}
@@ -1052,7 +1065,6 @@ APP_HTML = r'''<!DOCTYPE html>
 <div class="scrim" id="confirm"><div class="sheet cfsheet" id="confirmBox" role="alertdialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="timerBar"></div>
 <div id="toast"></div>
-<div id="scrollCue"></div>
 
 <script>
 /* ============================ ICONS (inline SVG) ============================ */
@@ -2343,27 +2355,12 @@ window.addEventListener("popstate",()=>{
 let sheetGuard=null;
 let sheetSnap=null;
 function sheetState(){ return JSON.stringify([...$("#sheet").querySelectorAll("input,select,textarea")].map(e=>e.type==="checkbox"?e.checked:e.value)); }
-/* Stands in for the hidden scrollbars: a thin bar beside whatever is scrolling, gone after a second. */
-let cueTimer=0, cueBox=null;
-function scrollCue(el){
-  const page=el===document||el===document.documentElement, box=page?document.documentElement:el, cue=$("#scrollCue");
-  const hidden=box.scrollHeight-box.clientHeight;
-  if(hidden<2||getComputedStyle(box).overflowY==="hidden") return;
-  cueBox=page?null:el;
-  const r=page?{top:0,right:box.clientWidth}:box.getBoundingClientRect(), h=box.clientHeight, long=Math.max(30,h*h/box.scrollHeight);
-  cue.style.height=long+"px"; cue.style.left=r.right-8+"px"; cue.style.top=r.top+box.scrollTop/hidden*(h-long)+"px";
-  cue.classList.add("on"); clearTimeout(cueTimer); cueTimer=setTimeout(()=>cue.classList.remove("on"),1000);
-}
-document.addEventListener("scroll",e=>scrollCue(e.target),{capture:true,passive:true});
-// Gone at once when the pop-up it belongs to closes.
-new MutationObserver(()=>{ if(cueBox&&!cueBox.getClientRects().length){ cueBox=null; $("#scrollCue").classList.remove("on"); } })
-  .observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["class"]});
 function openSheet(html,guard,opts){ opts=opts||{};
   const wasOpen=$("#scrim").classList.contains("show"), old=$("#sheet .sheet-scroll"), top=(opts.keepScroll&&wasOpen&&old)?old.scrollTop:0;
   sheetGuard=guard||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show"); layers();
   const h3=$("#sheet h3"); if(h3) $("#sheet").setAttribute("aria-label",h3.textContent);
   if(top) $("#sheet .sheet-scroll").scrollTop=top;
-  sheetSnap=(guard&&!opts.alwaysAsk)?sheetState():null; scrollCue($("#sheet .sheet-scroll")); }
+  sheetSnap=(guard&&!opts.alwaysAsk)?sheetState():null; }
 function closeSheet(){ sheetGuard=null; sheetSnap=null; $("#scrim").classList.remove("show"); layers(); setTimeout(refreshIfStale,0); }
 function leaveSheet(){ if(sheetGuard && (sheetSnap===null || sheetState()!==sheetSnap)) askSave(); else closeSheet(); }
 function confirmDialog(msg,yesLabel,onYes){
@@ -2678,15 +2675,23 @@ function closeCal(){ if(_calActive){ const b=_calActive.btn; if(b) b.setAttribut
 window.addEventListener("scroll", function(e){ if(_calActive && e.target===_calActive.pop) return; closeCal(); }, true);
 window.addEventListener("resize", closeCal);
 /* ---- remember the app window's size and position (PC app window only) ----
-   Chrome doesn't reliably remember an app window's size, so the app does. It only runs in
+   It opens at 1200 x 960, the same as MinTools, until it's resized. Chrome doesn't reliably
+   remember an app window's size, so the app does. It only runs in
    the app-style window on a computer: a phone (touch screen) or a normal tab is skipped. */
 (function rememberAppWindow(){
   if(!window.matchMedia || !matchMedia("(display-mode: standalone)").matches || !matchMedia("(pointer: fine)").matches) return;
-  const KEY="mindys-kitchen-window";
+  const KEY="minkitchen-window", OLD_KEY="mindys-kitchen-window";
   try{
-    const saved=JSON.parse(localStorage.getItem(KEY)||"null");
-    if(saved && !sessionStorage.getItem(KEY)){
+    if(!sessionStorage.getItem(KEY)){
       const s=window.screen, left=s.availLeft||0, top=s.availTop||0;
+      let saved=JSON.parse(localStorage.getItem(KEY)||"null");
+      if(!saved){
+        // Windows counts an invisible edge around a window as part of it: all but 1px of the frame.
+        const edge=Math.min(7,Math.max(0,(window.outerWidth-window.innerWidth)/2-1)), old=JSON.parse(localStorage.getItem(OLD_KEY)||"null")||{};
+        saved={x:old.x??window.screenX, y:old.y??window.screenY, w:1200+2*edge, h:Math.min(960+edge,s.availHeight)};
+        saved.y=Math.max(top,Math.min(saved.y,top+s.availHeight-saved.h));
+        localStorage.removeItem(OLD_KEY);
+      }
       const onScreen = saved.x+saved.w>left+100 && saved.x<left+s.availWidth-100 && saved.y>=top-20 && saved.y<top+s.availHeight-100;
       window.resizeTo(saved.w,saved.h);
       if(onScreen) window.moveTo(saved.x,saved.y);

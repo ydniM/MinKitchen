@@ -59,6 +59,8 @@ class Kitchen:
         raise RuntimeError("the test server didn't start")
 
     def open(self, size=PC, **options):
+        if size == PHONE:
+            options = {"is_mobile": True, "has_touch": True, **options}     # so it has a phone's scrollbars
         context = self.browser.new_context(viewport=size, **options)
         self.contexts.append(context)
         page = context.new_page()
@@ -494,20 +496,59 @@ def dropdown_stays_inside_a_short_window(k):
 
 
 @test
-def scroll_cue_replaces_the_scrollbar(k):
-    page = k.open(PHONE)
+def scrollbars_can_be_clicked_and_dragged(k):
+    page = k.open({"width": 1100, "height": 500})
+
+    def use_bar(right, y, height, top):
+        page.mouse.move(right - 7, y + 25)
+        page.mouse.down()
+        page.mouse.move(right - 7, y + 65, steps=5)
+        page.mouse.up()
+        dragged = page.evaluate(top)
+        assert dragged > 20, "dragging the bar scrolled %s px" % dragged
+        page.mouse.click(right - 7, y + height - 20)
+        page.wait_for_timeout(400)
+        assert page.evaluate(top) != dragged, "clicking below the bar did nothing"
+
     page.evaluate("TAB='inventory'; render()")
-    same(page.evaluate("[document.documentElement,$('#sheet')].map(e=>getComputedStyle(e).scrollbarWidth)"), ["none", "none"])
-    page.mouse.wheel(0, 200)
-    page.wait_for_selector("#scrollCue.on")
-    page.wait_for_selector("#scrollCue:not(.on)", state="attached")
+    same(page.evaluate("innerWidth-document.documentElement.clientWidth"), 14)
+    use_bar(1100, 0, 500, "scrollY")
     page.evaluate("editRecipe('r2')")                       # a form scrolls too
-    sheet = page.locator("#sheet").bounding_box()
-    page.wait_for_selector("#scrollCue.on")
-    cue = page.locator("#scrollCue").bounding_box()
-    assert sheet["x"] < cue["x"] < sheet["x"] + sheet["width"] and cue["y"] >= sheet["y"], "the bar isn't beside the form"
-    page.evaluate("closeSheet()")
-    page.wait_for_selector("#scrollCue:not(.on)", state="attached", timeout=500)
+    box = page.locator("#sheet .sheet-scroll").bounding_box()
+    use_bar(box["x"] + box["width"], box["y"], box["height"], "$('#sheet .sheet-scroll').scrollTop")
+    assert page.locator("#scrim.show").count(), "using the bar closed the form"
+    page.evaluate("closeSheet(); editInv('i1')")
+    page.click("#sheet .csel >> nth=0")
+    page.evaluate("$('.cselpop').style.maxHeight='150px'")
+    box = page.locator(".cselpop").bounding_box()
+    use_bar(box["x"] + box["width"] - 2, box["y"] + 2, box["height"] - 4, "$('.cselpop')?$('.cselpop').scrollTop:-1")
+    assert page.locator(".cselpop").count(), "using the bar closed the dropdown"
+
+
+@test
+def page_only_scrolls_when_it_has_to(k):
+    page = k.open({"width": 1198, "height": 927})           # the inside of the 1200 x 960 window
+    page.evaluate("""TAB='prepped'; DB.prepped=[1,2,3,4,5].map(n=>({...DB.prepped[0],id:'m'+n,name:'Meal '+n,notes:'',bestBy:'2020-01-01'})); render()""")
+    hidden = "document.documentElement.scrollHeight-innerHeight"
+    same(page.evaluate(hidden), 0)
+    for width, count in ((1198, 5), (940, 5), (939, 5), (850, 5), (1198, 4), (850, 4)):     # the last card still scrolls clear of the Add button
+        page.set_viewport_size({"width": width, "height": 500})
+        page.evaluate("n=>{ DB.prepped=DB.prepped.slice(0,n); render(); scrollTo(0,99999); }", count)
+        card, add = page.locator(".meal").last.bounding_box(), page.locator("#fab").bounding_box()
+        clear = card["y"] + card["height"] <= add["y"] or card["x"] + card["width"] <= add["x"]
+        assert clear, "the Add button covers the last meal at %s wide: %s %s" % (width, card, add)
+
+
+@test
+def window_opens_at_1200_by_960(k):
+    page = k.open()
+    page.evaluate("Object.assign(localStorage,{'mindys-kitchen-window':JSON.stringify({x:40,y:20,w:1216,h:941})}); sessionStorage.clear()")
+    page.add_init_script("""window.resizeTo=(w,h)=>{window.sized=[w,h]}; window.moveTo=(x,y)=>{window.moved=[x,y]};
+        const real=matchMedia; window.matchMedia=q=>q.includes('standalone')?{matches:true}:real(q);
+        Object.defineProperty(screen,'availHeight',{value:1400}); Object.defineProperty(screen,'availWidth',{value:2560});
+        Object.defineProperty(window,'outerWidth',{get:()=>innerWidth+16});""")
+    page.reload()
+    same(page.evaluate("[sized,moved]"), [[1214, 967], [40, 20]])   # 7px of each side is Windows' invisible edge
 
 
 @test
@@ -610,7 +651,8 @@ def recipe_round_trip(k):
 def main():
     failed = 0
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=CHROME)
+        # Playwright hides scrollbars unless it's told not to.
+        browser = p.chromium.launch(executable_path=CHROME, ignore_default_args=["--hide-scrollbars"])
         for t in TESTS:
             if ONLY not in t.__name__:
                 continue
