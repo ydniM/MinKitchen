@@ -1,7 +1,7 @@
 # MinKitchen: project context
 
 Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, straight from `main`
-(no build step). Until 2026-12-26 it was a Python program on her PC (`MinKitchen.pyw`).
+(no build step). Until 2026-12-26 it was a Python program on her PC (last version: commit ab8ddba).
 
 - `index.html`, `Kitchen.css`, `Kitchen.js`: the app. `Food.svg`: every food drawing. `QR Code.js`: third party, only loaded for "Set up phone".
 - **This repo is public.** Kitchen data, keys and personal details never go in it.
