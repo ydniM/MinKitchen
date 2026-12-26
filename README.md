@@ -27,4 +27,4 @@ If the folder moved, run `Make Shortcut.bat` again.
 
 ## Credits
 
-Food drawings by [OpenMoji](https://openmoji.org), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Food drawings by [OpenMoji](https://openmoji.org), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Some were recolored or added to match.

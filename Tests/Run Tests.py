@@ -306,6 +306,20 @@ def fractions_and_ranges(k):
 
 
 @test
+def ranges_and_words_can_be_edited(k):
+    page = k.open()
+    page.evaluate("""() => { const p=DB.recipes[0].sections[0].items.map(i=>i.alts[0].parts[0]);
+        p[0].amount='2-3 cloves'; p[1].amount='to taste'; editRecipe('r1'); }""")
+    same([page.input_value("#pn_0_%d_0_0" % n) for n in (0, 1)], ["2-3", "to taste"])
+    same(page.input_value("#pu_0_0_0_0"), "cloves")
+    page.fill("#pn_0_0_0_0", "3-4")
+    page.fill("#pn_0_1_0_0", "a pinch")
+    page.click("#sheet .btn.primary")
+    settle(page)
+    same([i["alts"][0]["parts"][0]["amount"] for i in k.item("recipes", "r1")["sections"][0]["items"]][:2], ["3-4 cloves", "a pinch"])
+
+
+@test
 def nutrition_uses_the_can_not_the_vegetable(k):
     same(k.open().evaluate("[gramsOf('Crushed tomato','1 can'),gramsOf('Tomato','2'),Math.round(gramsOf('Chickpeas','1 can')),gramsOf('Garlic','3 cloves')]"),
          [400, 240, 425, 15])
@@ -441,8 +455,77 @@ def food_pictures_match_the_name(k):
                             ("Rice vinegar", "Sauce/Condiment", "bottle"), ("Garlic cloves", "Vegetable", "garlic"), ("Eggplant", "", "eggplant"),
                             ("Flour tortillas", "", "flatbread"), ("Peanut butter", "", "jarorange"), ("Tomatoes", "", "tomato"),
                             ("Cloves", "Herbs & Spices", "jarbrown"), ("Chickpeas", "", "chickpeas"), ("Black beans", "", "beans"),
-                            ("Mystery", "Soup", "pot"), ("Mystery", "", "plate")):
+                            ("Green onions", "", "greenonion"), ("Red onion", "", "redonion"), ("Yellow onion", "", "onion"),
+                            ("Jalape\u00f1o pepper", "", "greenchili"), ("Jalape\u00f1os", "", "greenchili"), ("Red bell pepper", "", "pepper"),
+                            ("Black pepper", "", "jarbrown"), ("Wasabi aioli", "", "jargreen"), ("Garlic aioli", "", "jaryellow"),
+                            ("Ground chicken breast", "", "mince"), ("Chicken breast", "", "poultry"), ("Heavy cream", "", "carton"),
+                            ("Ice cream", "", "icecream"), ("Japanese curry mix", "", "box"), ("Curry powder", "", "jarbrown"),
+                            ("Chicken curry", "", "curry"), ("Coffee beans", "", "coffee"), ("Butter lettuce", "", "greens"),
+                            ("Turkey chili", "", "pot"), ("Thai chilies", "", "chili"), ("Water chestnuts", "", "can"),
+                            ("Asparagus", "Vegetable", "basket"), ("Mystery", "Soup", "pot"), ("Mystery", "", "plate")):
         assert "#%s\"" % want in page.evaluate("([n,c]) => foodArt(n,c)", [name, cat]), "%s isn't %s" % (name, want)
+
+
+@test
+def long_lists_and_names_fit_at_every_width(k):
+    page = k.open()
+    page.evaluate("""() => { const long='Slow cooker chicken tortilla soup with black beans, corn and roasted poblano peppers';
+        for(let n=0;n<12;n++){ DB.inventory.push({id:'w'+n,name:n%2?long:'Leek',qty:n%3?1234.5:0,startQty:2000,unit:'package',category:'Sauce/Condiment',location:'Freezer',dateIn:'2025-01-02',bestBy:'2025-12-1'+n%10});
+          DB.prepped.push({id:'v'+n,name:long,servings:2.5,startServings:12,category:'Rice/Grain',location:'Freezer',dateMade:'2025-01-02',bestBy:'2025-12-1'+n%10}); } }""")
+    for tab in ("prepped", "inventory", "recipes", "restock"):
+        page.evaluate("t => { TAB=t; render(); }", tab)
+        for width in [*range(320, 1400, 40), 799, 801, 999, 1001, 1220, 1920, 2560]:
+            page.set_viewport_size({"width": width, "height": 850})
+            same(page.evaluate("""() => { const W=innerWidth, bad=[];
+                if(document.documentElement.scrollWidth>W) bad.push('the page is wider than the window');
+                for(const e of document.querySelectorAll('button,input,h2,.nm,.sub,.chip,.stock,.bar')){ const r=e.getBoundingClientRect(); if(!r.width) continue;
+                  if(r.left<-1||r.right>W+1||!e.matches('input')&&e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline') bad.push('cut off: '+e.className+' '+e.textContent.slice(0,40)); }
+                for(const e of document.querySelectorAll('.soon .nm')) if(e.clientWidth<130) bad.push('squeezed: '+e.clientWidth);
+                return bad.slice(0,3); }"""), [])
+
+
+@test
+def dropdown_stays_inside_a_short_window(k):
+    page = k.open({"width": 915, "height": 412})
+    page.evaluate("editInv('i1')")
+    page.click("#sheet .csel >> nth=0")
+    box = page.locator(".cselpop").bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 412, "the list runs off the window: %s" % box
+
+
+@test
+def scroll_cue_replaces_the_scrollbar(k):
+    page = k.open(PHONE)
+    page.evaluate("TAB='inventory'; render()")
+    same(page.evaluate("[document.documentElement,$('#sheet')].map(e=>getComputedStyle(e).scrollbarWidth)"), ["none", "none"])
+    page.mouse.wheel(0, 200)
+    page.wait_for_selector("#scrollCue.on")
+    page.wait_for_selector("#scrollCue:not(.on)", state="attached")
+    page.evaluate("editRecipe('r2')")                       # a form scrolls too
+    sheet = page.locator("#sheet").bounding_box()
+    page.wait_for_selector("#scrollCue.on")
+    cue = page.locator("#scrollCue").bounding_box()
+    assert sheet["x"] < cue["x"] < sheet["x"] + sheet["width"] and cue["y"] >= sheet["y"], "the bar isn't beside the form"
+    page.evaluate("closeSheet()")
+    page.wait_for_selector("#scrollCue:not(.on)", state="attached", timeout=500)
+
+
+@test
+def buttons_that_would_do_nothing(k):
+    page = k.open(PHONE)
+    page.evaluate("DB.inventory.push({id:'e0',name:'Empty jar',qty:0,startQty:2,unit:'jar',category:'',location:'Freezer'}); TAB='inventory'; render()")
+    row = page.locator(".item", has_text="Empty jar")
+    assert row.locator("text=Edit").count() == 1 and row.locator("text=Used it all").count() == 0, "an empty item can be used up again"
+    page.evaluate("DB.recipes[0].servings=1; openRecipe('r1')")
+    assert page.locator("#sheet .stepper button >> nth=0").is_disabled(), "servings can go below 1"
+
+
+@test
+def restock_headings_have_room(k):
+    page = k.open(PHONE)
+    page.evaluate("DB.inventory.push({id:'s0',name:'Leek',qty:1,startQty:1,unit:'each',category:'',location:'Fridge',bestBy:today()}); TAB='restock'; render()")
+    gap = page.evaluate("()=>{ const [a,b]=document.querySelectorAll('.cols>div'); return b.querySelector('.group-h').getBoundingClientRect().top-a.getBoundingClientRect().bottom; }")
+    assert gap > 15, "the Restock heading touches the list above it: %s px" % gap
 
 
 @test
@@ -451,6 +534,22 @@ def tab_icons_match(k):
     same(page.locator("#nav button svg").count(), 4)
     # Plain line icons: a color inside one would make its tab stand out from the others.
     assert not page.evaluate("/#[0-9a-f]{3,6}\\b|fill=|stroke=/i.test(document.querySelector('#nav').innerHTML)"), "a tab icon has its own color"
+
+
+@test
+def copy_list_is_always_in_reach(k):
+    for size in ({"width": 1180, "height": 820}, {"width": 412, "height": 915}):
+        page = k.open()
+        page.set_viewport_size(size)
+        page.evaluate("""() => { window.copied=''; copyText=t=>{ copied=t; };
+            for(let n=0;n<40;n++) DB.inventory.push({id:'long'+n,name:'Long '+n,qty:0,unit:'',category:'',location:'Pantry'});
+            TAB='restock'; render(); }""")
+        button = page.get_by_role("button", name="Copy list")
+        same(button.count(), 1)
+        box = button.bounding_box()
+        assert box["y"] >= 0 and box["y"] + box["height"] <= size["height"], "Copy list is off the screen: %s" % box
+        button.click()
+        assert "- Long 39 (Out)" in page.evaluate("copied").replace("OUT", "Out"), "the list wasn't copied"
 
 
 @test
