@@ -430,7 +430,7 @@ def every_screen_fits(k):
 def every_food_picture_exists(k):
     page = k.open()
     svg = k.request("food.svg")[2].decode()
-    used = page.evaluate("""() => [...FOOD_WORDS.map(w=>w[0]), ...Object.values(CAT_ART), ...NAV.map(n=>n[2]), 'plate']""")
+    used = page.evaluate("""() => [...FOOD_WORDS.map(w=>w[0]), ...Object.values(CAT_ART), 'pot', 'jarred', 'book', 'cart', 'plate']""")
     same([u for u in used if 'id="%s"' % u not in svg], [])
 
 
@@ -440,8 +440,17 @@ def food_pictures_match_the_name(k):
     for name, cat, want in (("Banana bread", "Dessert", "bread"), ("Bananas", "Fruit", "banana"), ("Cumin rice", "Main", "rice"),
                             ("Rice vinegar", "Sauce/Condiment", "bottle"), ("Garlic cloves", "Vegetable", "garlic"), ("Eggplant", "", "eggplant"),
                             ("Flour tortillas", "", "flatbread"), ("Peanut butter", "", "jarorange"), ("Tomatoes", "", "tomato"),
-                            ("Cloves", "Herbs & Spices", "jarbrown"), ("Mystery", "Soup", "pot"), ("Mystery", "", "plate")):
+                            ("Cloves", "Herbs & Spices", "jarbrown"), ("Chickpeas", "", "chickpeas"), ("Black beans", "", "beans"),
+                            ("Mystery", "Soup", "pot"), ("Mystery", "", "plate")):
         assert "#%s\"" % want in page.evaluate("([n,c]) => foodArt(n,c)", [name, cat]), "%s isn't %s" % (name, want)
+
+
+@test
+def tab_icons_match(k):
+    page = k.open()
+    same(page.locator("#nav button svg").count(), 4)
+    # Plain line icons: a color inside one would make its tab stand out from the others.
+    assert not page.evaluate("/#[0-9a-f]{3,6}\\b|fill=|stroke=/i.test(document.querySelector('#nav').innerHTML)"), "a tab icon has its own color"
 
 
 @test
