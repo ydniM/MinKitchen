@@ -224,7 +224,7 @@ def opens_without_internet(k):
     page.wait_for_selector("#nav button", timeout=3000)
     page.wait_for_timeout(300)
     same(outside, [])
-    same(page.evaluate("document.fonts.check('700 16px \"Baloo 2\"') && [...document.fonts].filter(f=>f.status==='loaded').length"), 2)
+    same(page.evaluate("document.fonts.check('700 16px Vollkorn') && [...document.fonts].filter(f=>f.status==='loaded').length"), 2)
 
 
 # ---------------------------------------------------------------- amounts, cooking and stock ----
@@ -415,14 +415,54 @@ def keyboard_stays_in_the_open_form(k):
 
 @test
 def every_screen_fits(k):
-    for size in ({"width": 320, "height": 568}, {"width": 360, "height": 640}, PHONE, {"width": 915, "height": 412}, PC):
+    for size in ({"width": 320, "height": 568}, {"width": 360, "height": 640}, PHONE, {"width": 800, "height": 900}, {"width": 915, "height": 412}, {"width": 1000, "height": 800}, PC):
         page = k.open(size)
         for step in ("TAB='prepped';render()", "TAB='inventory';render()", "TAB='recipes';render()", "TAB='restock';render()",
                      "editPrep('p1')", "editInv('i7')", "openRecipe('r1')", "openCook('r1',2)", "editRecipe('r2')", "showAbout()"):
             page.evaluate(step)
             page.wait_for_timeout(30)
             over = page.evaluate("[document.documentElement,...document.querySelectorAll('.sheet-scroll')].map(e=>e.scrollWidth-e.clientWidth)")
+            assert page.evaluate("(nav => nav.top>100 || nav.left >= (r => { r.selectNodeContents($('header .title')); return r.getBoundingClientRect().right; })(document.createRange()))($('#nav').getBoundingClientRect())"), "the tabs cover the name at %d wide" % size["width"]
             assert max(over) <= 0, "%s slides sideways at %d wide" % (step, size["width"])
+
+
+@test
+def every_food_picture_exists(k):
+    page = k.open()
+    svg = k.request("food.svg")[2].decode()
+    used = page.evaluate("""() => [...FOOD_WORDS.map(w=>w[0]), ...Object.values(CAT_ART), ...NAV.map(n=>n[2]), 'plate']""")
+    same([u for u in used if 'id="%s"' % u not in svg], [])
+
+
+@test
+def food_pictures_match_the_name(k):
+    page = k.open()
+    for name, cat, want in (("Banana bread", "Dessert", "bread"), ("Bananas", "Fruit", "banana"), ("Cumin rice", "Main", "rice"),
+                            ("Rice vinegar", "Sauce/Condiment", "bottle"), ("Garlic cloves", "Vegetable", "garlic"), ("Eggplant", "", "eggplant"),
+                            ("Flour tortillas", "", "flatbread"), ("Peanut butter", "", "jarorange"), ("Tomatoes", "", "tomato"),
+                            ("Cloves", "Herbs & Spices", "jarbrown"), ("Mystery", "Soup", "pot"), ("Mystery", "", "plate")):
+        assert "#%s\"" % want in page.evaluate("([n,c]) => foodArt(n,c)", [name, cat]), "%s isn't %s" % (name, want)
+
+
+@test
+def serving_bar_and_labels(k):
+    page = k.open()
+    same([b.inner_text() for b in page.locator(".bar").all()], ["1 of 6 left", "4 servings"])
+    page.evaluate("bumpPrep('p2',-1)")
+    page.evaluate("bumpPrep('p1',2)")
+    same([b.inner_text() for b in page.locator(".bar").all()], ["3 of 6 left", "3 of 4 left"])
+    assert "Expired" in page.inner_text(".meal >> nth=1")
+    page.click("[data-tab=inventory]")
+    same(page.locator(".item >> text=/^Out$/").count(), 1)
+
+
+@test
+def filters_are_readable_on_the_phone(k):
+    page = k.open(PHONE)
+    for tab in ("prepped", "inventory", "recipes", "restock"):
+        page.click("[data-tab=%s]" % tab)
+        same(page.evaluate("[...document.querySelectorAll('.tools .csel-lab')].filter(e=>e.scrollWidth>e.clientWidth).map(e=>e.textContent)"), [])
+        same(page.evaluate("new Set([...document.querySelectorAll('.tools .csel, .dirbtn')].map(e=>e.getBoundingClientRect().top)).size"), 1)
 
 
 @test

@@ -24,3 +24,7 @@ If the folder moved, run `Make Shortcut.bat` again.
 
 1. Press **Windows key + R**, type `shell:programs`, press Enter, and delete the **MinKitchen** shortcut.
 2. Back up `kitchen_data.json` if you want it, then delete the folder.
+
+## Credits
+
+Food drawings by [OpenMoji](https://openmoji.org), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
