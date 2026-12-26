@@ -10,7 +10,8 @@ phone can open it too, over the same WiFi, at the address shown under About & sy
 
 Each open app window (on the PC or a phone) keeps a connection open to the server. When
 the last one closes, the server waits a few seconds (so a page reload doesn't count) and
-then stops by itself.
+then stops by itself. A phone that's locked or showing something else counts as closed after
+about a minute.
 
 The PC itself never needs a code. Another device (your phone) must enter the 6-digit code
 shown under About & sync once; after that it's remembered (see KEY_FILE). Devices outside
@@ -47,8 +48,7 @@ PHONE_PORT = 80          # the standard web port, so the phone's address has no 
                          # If another program already uses it, the phone just uses PORT instead.
 CLOSE_AFTER = 15         # seconds the server waits, once every app window is closed, before stopping
 FIRST_WINDOW_WAIT = 90   # seconds to wait for the first app window before giving up and stopping
-LOST_WAIT = 2 * 60 * 60  # a window whose connection dropped without closing (sleep, phone locked)
-                         # keeps MinKitchen running this long, so it can reconnect
+SEEN_WAIT = 45           # seconds a phone still counts as open after its last sign of life
 APP_FILE = os.path.abspath(__file__)
 HERE = os.path.dirname(APP_FILE)
 DATA = os.path.join(HERE, "kitchen_data.json")
@@ -307,6 +307,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(200, json.dumps(info), "application/json")
         elif route == "/alive":
             self._stay_connected()
+        elif route == "/here":
+            if not self._from_this_pc():
+                self.server.presence.seen(window_id(self.path))
+            self._send(204, b"", "text/plain")
         else:
             self._send(404, "Not found", "text/plain")
 
@@ -320,8 +324,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(("data: %s\n\n" % Changes.version).encode())   # catches a save made while it loaded
         self.wfile.flush()
-        wid = window_id(self.path)
-        self.server.presence.joined(wid)
+        wid, on_pc = window_id(self.path), self._from_this_pc()
+        if on_pc:
+            self.server.presence.joined(wid)
+        else:
+            self.server.presence.seen(wid)
         seen, quiet = Changes.seq, 0
         try:
             self.connection.settimeout(1)
@@ -343,7 +350,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:
             pass
         finally:
-            self.server.presence.dropped(wid)
+            if on_pc:
+                self.server.presence.dropped(wid)
 
     def do_HEAD(self):
         if self._access() != "ok" or self._route() != "/data":
@@ -468,29 +476,18 @@ def lan_ip():
     return best if best and rank(best) < 9 else "127.0.0.1"
 
 
-def app_file_stamp():
-    """Changes when MinKitchen.pyw is updated. None if it was deleted."""
-    try:
-        s = os.stat(APP_FILE)
-        return s.st_mtime_ns, s.st_size
-    except OSError:
-        return None
-
-
 class Presence:
     """Keeps track of open app windows, and stops the server once none are left.
 
-    A window says goodbye when it really closes. If its connection just drops (the PC slept,
-    the phone locked, Chrome paused the window), it counts as still open for LOST_WAIT, so
-    MinKitchen keeps running and the window reconnects by itself. If MinKitchen.pyw was updated
-    or deleted, it doesn't wait for those, so this old copy can't answer in the new one's place."""
+    A window on this PC is open for as long as its connection is. A phone's connection can stay
+    up long after the app was swiped away or left in the background, so a phone only counts
+    while its page is on screen, when it checks in every 15 seconds (see checkIn in the page)."""
 
     def __init__(self, stop):
         self._stop = stop
-        self._stamp = app_file_stamp()
         self._lock = threading.Lock()
-        self._live = {}      # window id -> open connections
-        self._lost = {}      # window id -> when its connection dropped without a goodbye
+        self._open = {}      # this PC's windows: id -> open connections
+        self._seen = {}      # phones, and PC windows cut off without a goodbye: id -> last sign of life
         self._closed = set() # windows that said goodbye
         self._empty_since = time.time()
         self._grace = FIRST_WINDOW_WAIT   # in case the app window never opens at all
@@ -501,12 +498,8 @@ class Presence:
             time.sleep(3)
             with self._lock:
                 now = time.time()
-                for wid, t in list(self._lost.items()):
-                    if now - t > LOST_WAIT:
-                        del self._lost[wid]
-                if self._lost and app_file_stamp() != self._stamp:
-                    self._lost.clear()
-                if self._live or self._lost:
+                self._seen = {wid: t for wid, t in self._seen.items() if now - t <= SEEN_WAIT}
+                if self._open or self._seen:
                     self._empty_since = None
                     continue
                 if self._empty_since is None:
@@ -521,25 +514,29 @@ class Presence:
             if self._empty_since is not None:
                 self._empty_since = time.time()
 
+    def seen(self, wid):
+        with self._lock:
+            if wid not in self._closed:
+                self._seen[wid] = time.time()
+
     def joined(self, wid):
         with self._lock:
-            self._live[wid] = self._live.get(wid, 0) + 1
-            self._lost.pop(wid, None)
+            self._open[wid] = self._open.get(wid, 0) + 1
+            self._seen.pop(wid, None)
 
     def dropped(self, wid):
         with self._lock:
-            n = self._live.get(wid, 0) - 1
-            if n > 0:
-                self._live[wid] = n
+            self._open[wid] -= 1
+            if self._open[wid]:
                 return
-            self._live.pop(wid, None)
+            del self._open[wid]
             if wid not in self._closed:
-                self._lost[wid] = time.time()
+                self._seen[wid] = time.time()
 
     def closed(self, wid):
         with self._lock:
             self._closed.add(wid)
-            self._lost.pop(wid, None)
+            self._seen.pop(wid, None)
 
 
 def window_id(path):
@@ -1399,6 +1396,12 @@ async function boot(){
        say when the other device saved something, so this window shows it right away. */
     const alive=new EventSource("alive?id="+WIN_ID);
     alive.onmessage=function(e){ if(e.data && e.data!==DATA_VER){ if(saving) changedWhileSaving=true; else refreshIfStale(); } };
+    /* A phone keeps its connection while it's locked or showing another app, so the PC only
+       counts it as open while this page is on screen and checking in. */
+    const checkIn=function(){ if(!document.hidden) ask("here?id="+WIN_ID).catch(function(){}); };
+    setInterval(checkIn,15000);
+    document.addEventListener("visibilitychange",checkIn);
+    restoreUnsaved();
     window.addEventListener("pagehide",function(e){ if(!e.persisted) navigator.sendBeacon("bye?id="+WIN_ID); });
     /* Lets the phone install MinKitchen as an app (see INSTALL_FILES in the Python part). */
     if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});
@@ -1430,10 +1433,23 @@ function mergeOnto(theirs){
     theirs[k]=list; });
   return theirs;
 }
+/* Changes that couldn't be saved are also kept in this browser, in case the page is closed before
+   the PC is back. The next time MinKitchen opens here, they go on top of the PC's data. */
+const UNSAVED="minkitchen-unsaved";
+let kept=false;
+function keepUnsaved(){ try{ localStorage.setItem(UNSAVED,JSON.stringify({base:BASE,data:DB})); kept=true; }catch(e){} }
+function forgetUnsaved(){ if(kept){ kept=false; try{ localStorage.removeItem(UNSAVED); }catch(e){} } }
+function restoreUnsaved(){
+  let u=null; try{ u=JSON.parse(localStorage.getItem(UNSAVED)); }catch(e){}
+  if(!u||!u.data||!u.base) return;
+  const fresh=BASE; kept=true;
+  DB=u.data; BASE=u.base; DB=mergeOnto(JSON.parse(fresh)); BASE=fresh; ensureIds();
+  if(JSON.stringify(DB)===fresh){ forgetUnsaved(); return; }
+  savedMsg="Saved the changes you made last time"; render(); save(); }
 function save(){ dirty=true; clearTimeout(saveTimer); saveTimer=setTimeout(flush,250); }
 async function flush(){
   if(saving) return; saving=true; dirty=false; clearTimeout(saveTimer);
-  const later=()=>{ dirty=true; saving=false; clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); };
+  const later=()=>{ dirty=true; saving=false; keepUnsaved(); clearTimeout(saveTimer); saveTimer=setTimeout(flush,5000); };
   const body=JSON.stringify(DB);
   let r=null;
   /* keepalive lets a save finish after the window is left (browsers only allow it under 64 KB). */
@@ -1446,7 +1462,7 @@ async function flush(){
       DB=mergeOnto(JSON.parse(fresh)); BASE=fresh; DATA_VER=ver; render(); }
     catch(e){ later(); return; }
     saving=false; flush(); return; }
-  if(r && r.status===401){ dirty=true; saving=false; saveProblem("Not saved. This device needs the code from the PC again: reload this page."); return; }
+  if(r && r.status===401){ dirty=true; saving=false; keepUnsaved(); saveProblem("Not saved. This device needs the code from the PC again: reload this page."); return; }
   if(!r || !r.ok){
     let why=""; if(r){ try{ why=(await r.json()).error||""; }catch(e){} }
     saveProblem(r ? "Not saved. The PC couldn\u2019t write kitchen_data.json"+(why?" ("+why+")":"")+". Trying again\u2026" : "Not saved. MinKitchen isn\u2019t running on the PC. Open it there and this will save by itself.");
@@ -1455,8 +1471,8 @@ async function flush(){
   BASE=body;
   saving=false; saveProblem("");
   if(savedMsg){ toast(savedMsg); savedMsg=""; }
-  if(dirty) flush();
-  else if(changedWhileSaving){ changedWhileSaving=false; refreshIfStale(); }
+  if(dirty) flush(); else forgetUnsaved();
+  if(!dirty && !saving && changedWhileSaving){ changedWhileSaving=false; refreshIfStale(); }
 }
 /* A bar that stays on screen while changes aren't saved, with the reason. */
 function saveProblem(msg){
@@ -1485,7 +1501,7 @@ async function refreshIfStale(){
   try{ const r=await ask("data",{method:"HEAD"}); const v=r.ok?r.headers.get("X-Data-Version"):null;
     if(v!=null && v!==DATA_VER && !dirty && !saving && !anythingOpen()) reloadFromServer(); }catch(e){}
 }
-document.addEventListener("visibilitychange",function(){ if(document.hidden){ if(dirty) flush(); } else refreshIfStale(); });
+document.addEventListener("visibilitychange",function(){ if(document.hidden){ if(dirty||saving) keepUnsaved(); if(dirty) flush(); } else refreshIfStale(); });
 window.addEventListener("focus",refreshIfStale);
 function showConnError(badFile,why){
   document.getElementById("cover").innerHTML = badFile ? `<div class="box">
@@ -2524,7 +2540,7 @@ function showAbout(){ openSheet(`<h3>About &amp; sync</h3>
 
 <b>Phone:</b> with MinKitchen open on the PC, open <code id="phoneUrl">\u2026</code> on the phone (same WiFi).<span id="pairLine"></span>
 
-MinKitchen stops by itself a few seconds after you close it everywhere.
+MinKitchen stops by itself within about a minute of closing it everywhere. A locked phone counts as closed.
 
 Use <b>Export my data</b> now and then to keep a spare copy.</div>
   <div class="btnrow"><button class="btn primary" onclick="closeSheet()">Got it</button></div>`);

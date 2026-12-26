@@ -48,11 +48,14 @@ class Kitchen:
         self.contexts = []
         self.start()
 
-    def start(self):
+    def start(self, data=None):
         self.server = subprocess.Popen([sys.executable, os.path.join(HERE, "Test Kitchen.py"), self.folder, str(self.port)], cwd=self.folder)
         for _ in range(100):
             try:
                 socket.create_connection(("127.0.0.1", self.port), 0.2).close()
+                if data:            # the test server starts with its own made-up food
+                    with open(os.path.join(self.folder, "kitchen_data.json"), "w", encoding="utf-8") as f:
+                        json.dump(data, f)
                 return
             except OSError:
                 time.sleep(0.05)
@@ -220,22 +223,48 @@ def phone_always_installs_from_the_address_without_a_port(k):
 def folder_can_be_deleted_or_updated_after_closing(k):
     if os.path.exists("/proc"):
         assert os.readlink("/proc/%d/cwd" % k.server.pid) != k.folder, "the program sits in its own folder"
-    app = load_app(shutil.copy(APP, os.path.join(k.folder, "Copy.pyw")))
-    app.CLOSE_AFTER = 0
+
+
+@test
+def stops_soon_after_everything_is_closed(k):
+    app = load_app(APP)
+    app.CLOSE_AFTER, app.SEEN_WAIT = 0, 4
     stopped = []
     presence = app.Presence(lambda: stopped.append(True))
-    presence.joined("phone")
-    presence.dropped("phone")       # swiped away, so it never says goodbye
-    time.sleep(7)
-    same(stopped, [])               # it could just be locked
     presence.joined("pc")
-    os.remove(app.APP_FILE)
-    time.sleep(4)
-    same(stopped, [])               # a window is still open
+    time.sleep(7)
+    same(stopped, [])               # an open PC window counts for as long as it's open
+    presence.seen("phone")
     presence.closed("pc")
     presence.dropped("pc")
-    time.sleep(7)
-    same(stopped, [True])
+    for _ in range(4):
+        time.sleep(2)
+        presence.seen("phone")
+    same(stopped, [])               # the phone is in use
+    time.sleep(10)
+    same(stopped, [True])           # the phone went quiet without a goodbye
+
+
+@test
+def unsaved_changes_survive_closing_the_phone(k):
+    page = k.open(PHONE)
+    k.server.terminate()
+    k.server.wait()
+    page.evaluate("DB.inventory.find(i=>i.id==='i1').qty=77; save()")
+    page.wait_for_selector("#saveBar")
+    assert "isn\u2019t running" in page.inner_text("#saveBar")
+    context = page.context
+    page.close()                    # swiped away while the PC is off
+    # Meanwhile the PC changed something else.
+    data = k.saved()
+    next(i for i in data["inventory"] if i["id"] == "i2")["qty"] = 9
+    k.start(data)
+    page = context.new_page()
+    page.goto(k.url)
+    page.wait_for_function("document.body.innerText.includes('Saved the changes you made last time')")
+    same((k.item("inventory", "i1")["qty"], k.item("inventory", "i2")["qty"]), (77, 9))
+    same(page.evaluate("localStorage.getItem('minkitchen-unsaved')"), None)
+    k.errors.clear()
 
 
 @test
