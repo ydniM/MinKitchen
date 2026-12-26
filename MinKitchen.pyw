@@ -651,21 +651,23 @@ APP_HTML = r'''<!DOCTYPE html>
 <style>
   @font-face{font-family:'Vollkorn';font-weight:400 900;font-display:swap;src:url(vollkorn.woff2) format('woff2')}
   @font-face{font-family:'Hanken Grotesk';font-weight:100 900;font-display:swap;src:url(hanken-grotesk.woff2) format('woff2')}
-  /* Each tab floods the page with one flat color (--page) and sets its headings in --on-page.
+  /* Each tab floods the page with one flat color (--page), sets its headings and links in a deep
+     --on-page, and has one --accent for its main button. Everything else is white, black or pale.
      A black outline with a hard shadow means "you can press this", so nothing else gets one. */
   :root{
     --yellow:#ffd968; --aqua:#a5dde2; --peri:#8496f8; --coral:#ff7d71;
-    --lime:#cdf564; --pink:#ffb3dc; --orange:#ffba7a; --lilac:#dcbff7;
+    --good:#dcedc6; --warn:#ffe9a6; --bad:#ffdcd7;                  /* pale, so they sit quietly on any tab */
+    --butter:#ffe08a; --blush:#ffcbe1; --mist:#c4eaec;              /* recipe covers */
     --ink:#1c1a1f; --muted:#5d5863; --line:#e6e2e8; --field:#8b8590; --card:#fff; --soft:#f3f1f5;
-    --link:#1f49bd; --out-ink:#b3202f; --ok-ink:#3f6b00;
-    --page:var(--yellow); --on-page:#12327f;
+    --out-ink:#a81c2b;
+    --page:var(--yellow); --on-page:#12327f; --accent:#b7c7ff; --accent-hover:#a3b6fb;
     --serif:'Vollkorn',Georgia,'Times New Roman',serif;
     --edge:1.5px solid var(--ink);
     --navh:0px;
   }
-  html[data-tab=inventory]{--page:var(--aqua);--on-page:#9c0a69}
-  html[data-tab=recipes]{--page:var(--peri);--on-page:#15154a}
-  html[data-tab=restock]{--page:var(--coral);--on-page:#4d0920}
+  html[data-tab=inventory]{--page:var(--aqua);--on-page:#9c0a69;--accent:#ffbfe0;--accent-hover:#ffabd6}
+  html[data-tab=recipes]{--page:var(--peri);--on-page:#15154a;--accent:#ffd968;--accent-hover:#ffcd3a}
+  html[data-tab=restock]{--page:var(--coral);--on-page:#4d0920;--accent:#ffd968;--accent-hover:#ffcd3a}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html{min-height:100%;background:var(--page);overflow-x:clip;scrollbar-color:var(--ink) transparent}
   body{margin:0;color:var(--ink);font-family:'Hanken Grotesk','Segoe UI',Roboto,Helvetica,Arial,sans-serif;
@@ -676,9 +678,9 @@ APP_HTML = r'''<!DOCTYPE html>
   input,select,textarea{font:inherit;color:var(--ink)}
   input,textarea,select{accent-color:var(--ink)}
   svg{display:block}
-  ::selection{background:var(--lime);color:var(--ink)}
+  ::selection{background:var(--accent);color:var(--ink)}
   ::placeholder{color:var(--muted);opacity:1}
-  :focus-visible{outline:3px solid var(--link);outline-offset:2px}
+  :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 
   /* ---- top bar and tabs ---- */
   header{position:sticky;top:0;z-index:20;height:60px;padding:0 10px 0 18px;display:flex;align-items:center;background:var(--page);color:var(--on-page)}
@@ -703,7 +705,7 @@ APP_HTML = r'''<!DOCTYPE html>
   /* ---- search and filters ---- */
   .tools{display:flex;gap:8px;margin-bottom:18px}
   .search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:var(--card);border:var(--edge);border-radius:10px;padding:0 6px 0 12px;height:44px}
-  .search:focus-within{outline:3px solid var(--link);outline-offset:2px}
+  .search:focus-within{outline:3px solid var(--ink);outline-offset:2px}
   .search svg{width:19px;height:19px;flex:none}
   .search input{border:none;background:none;outline:none;flex:1;min-width:0;height:100%}
   .search .clearx{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:8px}
@@ -727,8 +729,8 @@ APP_HTML = r'''<!DOCTYPE html>
   .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
   .chips:empty{display:none}
   .chip{font-size:14px;font-weight:600;line-height:1.3;padding:3px 9px;border-radius:6px;background:var(--soft);white-space:nowrap}
-  .chip.ok{background:var(--lime)} .chip.low{background:var(--yellow)} .chip.out{background:#ff9e95}
-  .linkbtn,.addline,.addsec,.addpack{color:var(--link);font-weight:600;font-size:15px}
+  .chip.ok{background:var(--good)} .chip.low{background:var(--warn)} .chip.out{background:var(--bad);color:#8a1220}
+  .linkbtn,.addline,.addsec,.addpack{color:var(--on-page);font-weight:600;font-size:15px}
   .linkbtn:hover,.addline:hover,.addsec:hover,.addpack:hover{text-decoration:underline;text-underline-offset:3px}
   .cardactions{display:flex;gap:4px 18px}
   .cardactions .linkbtn{padding:9px 0;margin:-4px 0 -8px;color:var(--muted)}
@@ -749,7 +751,7 @@ APP_HTML = r'''<!DOCTYPE html>
   .portion button:hover{background:var(--soft)} .portion button:active{background:var(--line)}
   .portion .bar{flex:1;height:42px;border:solid var(--ink);border-width:1.5px 0;display:grid;place-items:center;font-weight:700;
     background:linear-gradient(var(--fill),var(--fill)) 0 0/var(--left) 100% no-repeat var(--card)}
-  .ok{--fill:var(--lime)} .low{--fill:var(--yellow)} .out{--fill:#ff9e95}
+  .ok{--fill:var(--accent)} .low{--fill:var(--yellow)} .out{--fill:var(--bad)}
   .meal .cardactions{margin-top:10px}
 
   /* ---- inventory and restock: rows on one white panel ---- */
@@ -760,7 +762,7 @@ APP_HTML = r'''<!DOCTYPE html>
   .panel .notes{margin-top:4px}
   .stock{text-align:right;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;min-width:76px}
   .stock i{display:block;height:7px;border-radius:4px;margin-top:6px;background:linear-gradient(var(--fill),var(--fill)) 0 0/var(--left) 100% no-repeat #dedae1}
-  .stock.ok{--fill:#93c22b} .stock.low{--fill:#eda900} .stock.out{--fill:#d8434f}
+  .stock.ok{--fill:#4aa3ac} .stock.low{--fill:#e9ac1c} .stock.out{--fill:#c9394a}
   .panel .cardactions{grid-column:2/-1;margin-top:5px}
   .cols>.group-h:first-child,.cols>div>.group-h:first-child{margin-top:0}
 
@@ -773,20 +775,20 @@ APP_HTML = r'''<!DOCTYPE html>
   .recipe .about{flex:1;min-width:0;padding:14px 16px;display:flex;flex-direction:column;justify-content:center}
   .missing{margin-top:7px;font-size:15px}
   .missing b{font-weight:700;color:var(--out-ink)}
-  .missing.all{color:var(--ok-ink);font-weight:600}
-  .needsamt{color:var(--link)}
+  .missing.all{color:var(--on-page);font-weight:600}
+  .needsamt{color:var(--on-page)}
 
   /* ---- buttons ---- */
   .btnrow{display:flex;gap:12px;margin-top:14px}
   .btn{flex:1;min-height:46px;padding:9px 16px;border-radius:10px;font-weight:700;font-size:17px;line-height:1.2;text-align:center;border:var(--edge);background:var(--card);box-shadow:0 3px 0 var(--ink)}
   .btn:hover{background:var(--soft)}
   .btn:active,.fab:active{transform:translateY(3px);box-shadow:none}
-  .btn.primary{background:var(--lime)} .btn.primary:hover{background:#c0ea4d}
-  .btn.danger{background:#ff9e95;flex:none} .btn.danger:hover{background:#ff8b80}
+  .btn.primary{background:var(--accent)} .btn.primary:hover{background:var(--accent-hover)}
+  .btn.danger{color:var(--out-ink);flex:none} .btn.danger:hover{background:var(--bad)}
   .btn.copy{flex:none}
-  .fab{position:fixed;right:16px;bottom:calc(88px + env(safe-area-inset-bottom));height:50px;padding:0 20px 0 15px;border-radius:25px;background:var(--lime);
+  .fab{position:fixed;right:16px;bottom:calc(88px + env(safe-area-inset-bottom));height:50px;padding:0 20px 0 15px;border-radius:25px;background:var(--accent);
     align-items:center;gap:7px;font-size:18px;font-weight:700;border:var(--edge);box-shadow:0 3px 0 var(--ink);z-index:25}
-  .fab:hover{background:#c0ea4d}
+  .fab:hover{background:var(--accent-hover)}
   .fab svg{width:20px;height:20px;stroke-width:3}
 
   /* ---- sheets and forms ---- */
@@ -810,7 +812,7 @@ APP_HTML = r'''<!DOCTYPE html>
   .field input,.field textarea,.field .csel,.field .cdate{width:100%;padding:10px 12px;min-height:46px}
   .field .csel{padding-right:30px}
   .field input:focus,.field textarea:focus,.altprep:focus,.sectitle:focus,.altname:focus,.altnum:focus,
-  .csel:focus,.cdate:focus{outline:none;border-color:var(--link);box-shadow:0 0 0 2px var(--link)}
+  .csel:focus,.cdate:focus{outline:none;border-color:var(--on-page);box-shadow:0 0 0 2px var(--on-page)}
   .field textarea{resize:vertical;min-height:84px;display:block}
   .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
   .hint,.subhint,.nuthint{font-size:14px;color:var(--muted);margin-top:6px}
@@ -867,12 +869,12 @@ APP_HTML = r'''<!DOCTYPE html>
   .rd-ing{display:flex;gap:11px;padding:9px 0;border-bottom:1px solid var(--line)}
   .rd-ing .mark{width:22px;height:22px;margin-top:1px;border-radius:6px;display:grid;place-items:center;flex:none;font-weight:700}
   .rd-ing .mark svg{width:14px;height:14px;stroke-width:3.4}
-  .mark.have{background:var(--lime)} .mark.no{background:#ff9e95} .mark.opt{background:var(--line)}
+  .mark.have{background:var(--good)} .mark.no{background:var(--bad)} .mark.opt{background:var(--line)}
   .rd-steps{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}
-  .rd-steps code{background:var(--yellow);padding:2px 7px;border-radius:6px;font:700 1em 'Hanken Grotesk',sans-serif;word-break:break-all}
+  .rd-steps code{background:var(--accent);padding:2px 7px;border-radius:6px;font:700 1em 'Hanken Grotesk',sans-serif;word-break:break-all}
   #phoneUrl{white-space:nowrap}
-  .rd-steps .timer{background:var(--yellow);border-radius:5px;padding:1px 5px;font-weight:600;cursor:pointer}
-  .rd-steps .timer:hover{background:#ffcd3a}
+  .rd-steps .timer{background:var(--accent);border-radius:5px;padding:1px 5px;font-weight:600;cursor:pointer}
+  .rd-steps .timer:hover{background:var(--accent-hover)}
   .reqtext .alt{color:var(--muted)}
   .reqtext .alt-have{color:var(--ink)}
   .reqtext .amt2{font-weight:700}
@@ -880,7 +882,7 @@ APP_HTML = r'''<!DOCTYPE html>
   .optnote,.noamt,.ingnote,.prepnote{color:var(--muted);font-size:15px}
   .optnote{margin-left:4px}
   .reqtext .short,.ingexp{color:var(--out-ink);font-weight:600}
-  .srclink{color:var(--link);font-weight:600;word-break:break-all}
+  .srclink{color:var(--on-page);font-weight:600;word-break:break-all}
   .nutrow{display:grid;grid-template-columns:repeat(4,1fr);padding:9px 0;border-bottom:1px solid var(--line)}
   .nutcell b{display:block;font-weight:700;font-size:19px;line-height:1.2}
   .nutcell span{font-size:14px;color:var(--muted)}
@@ -908,7 +910,7 @@ APP_HTML = r'''<!DOCTYPE html>
   #toast{position:fixed;left:50%;bottom:calc(152px + env(safe-area-inset-bottom));transform:translate(-50%,12px);background:var(--ink);color:#fff;
     padding:11px 18px;border-radius:10px;font-weight:600;opacity:0;transition:.2s;z-index:60;pointer-events:none;width:max-content;max-width:calc(100vw - 32px);text-align:center}
   #toast.show{opacity:1;transform:translate(-50%,0)}
-  #saveBar{position:fixed;left:12px;right:12px;top:12px;z-index:9999;background:#ff9e95;border:var(--edge);border-radius:12px;padding:11px 14px;font-weight:600}
+  #saveBar{position:fixed;left:12px;right:12px;top:12px;z-index:9999;background:var(--bad);border:var(--edge);border-radius:12px;padding:11px 14px;font-weight:600}
   #confirm{align-items:center;padding:16px}
   .cfsheet{max-width:380px;border-radius:16px;padding:20px;overflow-y:auto}
   .cfmsg{font-weight:800;font-size:21px;line-height:1.25;margin-bottom:6px;overflow-wrap:anywhere}
@@ -918,7 +920,7 @@ APP_HTML = r'''<!DOCTYPE html>
   .sharecol .btn{flex:none}
   #timerBar{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:55;display:none;align-items:center;gap:8px;padding:9px 9px 9px 16px;background:var(--ink);color:#fff;border-radius:12px;max-width:600px;margin:0 auto}
   #timerBar.show{display:flex}
-  #timerBar.done{background:var(--yellow);color:var(--ink)}
+  #timerBar.done{background:var(--accent);color:var(--ink)}
   #timerBar .tlabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
   #timerBar .tclock{font-weight:800;font-size:23px;line-height:1;padding:4px 6px 0;flex:none;font-variant-numeric:lining-nums tabular-nums}
   #timerBar .tbtn{flex:none;height:38px;background:#fff;color:var(--ink);border-radius:8px;padding:0 13px;font-weight:600}
@@ -955,8 +957,8 @@ APP_HTML = r'''<!DOCTYPE html>
   .calcell,.calbig{display:grid;place-items:center;border-radius:8px;cursor:pointer}
   .calbig{height:48px;font-weight:600}
   .calcell.today,.calbig.today{font-weight:800;text-decoration:underline;text-underline-offset:3px}
-  .calcell.hl,.calbig.hl{outline:2px solid var(--link);outline-offset:-2px}
-  .calcell.sel,.calbig.sel{background:var(--lime);font-weight:700}
+  .calcell.hl,.calbig.hl{outline:2px solid var(--on-page);outline-offset:-2px}
+  .calcell.sel,.calbig.sel{background:var(--accent);font-weight:700}
   .calfoot{display:flex;justify-content:space-between;margin-top:6px;padding:8px 6px 0;border-top:1px solid var(--line)}
 
   /* ---- phone: the filters share one line under the search ---- */
@@ -1162,9 +1164,9 @@ const CAT_ART={
 };
 function foodArt(name,cat){ const n=norm(name), hit=FOOD_WORDS.find(([,re])=>re.test(n)); return art(hit?hit[0]:CAT_ART[cat]||"plate"); }
 /* Recipe cover color. */
-const COVER={"Main":"orange","Side":"lime","Rice/Grain":"yellow","Pasta":"pink","Noodles":"aqua","Curry":"coral","Soup":"aqua","Salad":"lime",
-  "Breakfast":"yellow","Snack":"lilac","Dessert":"pink","Sauce":"coral"};
-const cover=cat=>`--c:var(--${COVER[cat]||"lilac"})`;
+const COVER={"Main":"blush","Side":"mist","Rice/Grain":"butter","Pasta":"blush","Noodles":"mist","Curry":"butter","Soup":"mist","Salad":"butter",
+  "Breakfast":"mist","Snack":"mist","Dessert":"blush","Sauce":"blush"};
+const cover=cat=>`--c:var(--${COVER[cat]||"mist"})`;
 const STATUS={OUT:"Out",LOW:"Low",EXPIRED:"Expired"};
 /* "Dec 30", with the year only when it isn't this one. */
 function shortDate(iso){ return fmtDate(iso).replace(", "+new Date().getFullYear(),""); }
@@ -2635,8 +2637,8 @@ PAIR_HTML = r'''<!DOCTYPE html>
   h1{font:900 42px/1.1 'Vollkorn',Georgia,serif;letter-spacing:-.6px;color:#12327f;margin:0 0 8px}
   p{margin:0 0 18px}
   input{width:100%;box-sizing:border-box;font:700 30px/1 'Hanken Grotesk',sans-serif;letter-spacing:8px;text-align:center;padding:13px;background:#fff;border:1.5px solid #1c1a1f;border-radius:10px;color:#1c1a1f}
-  input:focus{outline:3px solid #1f49bd;outline-offset:2px}
-  button{margin-top:14px;width:100%;padding:12px;font:700 19px/1.2 'Vollkorn',Georgia,serif;background:#cdf564;color:#1c1a1f;border:1.5px solid #1c1a1f;border-radius:10px;box-shadow:0 3px 0 #1c1a1f;cursor:pointer}
+  input:focus{outline:3px solid #1c1a1f;outline-offset:2px}
+  button{margin-top:14px;width:100%;padding:12px;font:700 19px/1.2 'Vollkorn',Georgia,serif;background:#b7c7ff;color:#1c1a1f;border:1.5px solid #1c1a1f;border-radius:10px;box-shadow:0 3px 0 #1c1a1f;cursor:pointer}
   button:active{transform:translateY(3px);box-shadow:none}
   #msg{min-height:24px;margin:14px 0 0;color:#8f0f1d;font-weight:600}
 </style>
@@ -2687,7 +2689,7 @@ const OFFLINE = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#ffd968"><title>MinKitchen</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;text-align:center;background:#ffd968;color:#1c1a1f;font:500 17px/1.45 "Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 h1{font:900 34px/1.1 Georgia,"Noto Serif",serif;color:#12327f;margin:0 0 8px}p{margin:0 0 20px}
-button{font:700 18px/1.2 Georgia,"Noto Serif",serif;padding:12px 28px;background:#cdf564;color:#1c1a1f;border:1.5px solid #1c1a1f;border-radius:10px;box-shadow:0 3px 0 #1c1a1f}</style>
+button{font:700 18px/1.2 Georgia,"Noto Serif",serif;padding:12px 28px;background:#b7c7ff;color:#1c1a1f;border:1.5px solid #1c1a1f;border-radius:10px;box-shadow:0 3px 0 #1c1a1f}</style>
 </head><body><div><h1>Can’t reach your kitchen</h1><p>Open MinKitchen on your PC, then try again.</p>
 <button onclick="location.reload()">Try again</button></div></body></html>`;
 self.addEventListener("install", () => self.skipWaiting());
