@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#e3c2f7">
+<link rel="manifest" href="Manifest.json">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20256%20256%22%3E%3Cstyle%3E.tiny%7Bdisplay%3Anone%7D%40media%20%28max-width%3A18px%29%7B.big%7Bdisplay%3Anone%7D.tiny%7Bdisplay%3Ainline%7D%7D%3C%2Fstyle%3E%3Crect%20width%3D%22256%22%20height%3D%22256%22%20rx%3D%2262%22%20fill%3D%22%23e3c2f7%22%2F%3E%3Cg%20class%3D%22big%22%3E%3Cg%20stroke%3D%22%231c1a1f%22%20stroke-width%3D%2214%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M54%20150H34M202%20150H222%22%20fill%3D%22none%22%20stroke-width%3D%2220%22%2F%3E%3Cpath%20d%3D%22M54%20112H202V178A28%2028%200%200%201%20174%20206H82A28%2028%200%200%201%2054%20178Z%22%20fill%3D%22%23ff7d71%22%2F%3E%3Cpath%20d%3D%22M54%20112C54%2080%2088%2066%20128%2066S202%2080%20202%20112Z%22%20fill%3D%22%23fff%22%2F%3E%3Cpath%20d%3D%22M116%2050H140%22%20stroke-width%3D%2220%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3Cg%20class%3D%22tiny%22%3E%3Cpath%20d%3D%22M16%20136H48V168H16ZM208%20136H240V168H208ZM96%2032H160V64H96Z%22%20fill%3D%22%231c1a1f%22%2F%3E%3Cpath%20d%3D%22M56%20120H200V192A24%2024%200%200%201%20176%20216H80A24%2024%200%200%201%2056%20192Z%22%20fill%3D%22%23ff7d71%22%20stroke%3D%22%231c1a1f%22%20stroke-width%3D%2216%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M56%20120C56%2088%2088%2072%20128%2072S200%2088%20200%20120Z%22%20fill%3D%22%23fff%22%20stroke%3D%22%231c1a1f%22%20stroke-width%3D%2216%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+<title>MinKitchen</title>
+<link rel="stylesheet" href="Kitchen.css">
+</head>
+<body>
+<div id="cover"><div class="box"><svg class="food" aria-hidden="true"><use href="Food.svg#pot"/></svg><h2>Loading your kitchen…</h2></div></div>
+
+<header>
+  <div class="title">MinKitchen</div>
+  <button id="menuBtn" title="Menu" aria-label="Menu" aria-haspopup="true" aria-expanded="false"></button>
+</header>
+<div class="menuwrap" id="menu">
+  <button data-act="export">Export my data (.json)</button>
+  <button data-act="exporttxt">Export readable list (.txt)</button>
+  <button data-act="import">Import data (.json)</button>
+  <div class="sep"></div>
+  <button data-act="phone" class="onpc">Set up phone</button>
+  <button data-act="about">About &amp; sync</button>
+</div>
+<input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+
+<div id="messages"><div id="saveBar" class="note" role="status" hidden></div><div id="notes" role="status"></div></div>
+<main id="view"></main>
+<button class="fab" id="fab"></button>
+<nav id="nav"></nav>
+
+<div class="scrim" id="scrim"><div class="sheet" id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<div class="scrim" id="confirm"><div class="sheet cfsheet" id="confirmBox" role="alertdialog" aria-modal="true" tabindex="-1"></div></div>
+<div id="timerBar"></div>
+<div id="toast"></div>
+
+<script src="Kitchen.js"></script>
+</body>
+</html>

@@ -1,32 +1,35 @@
-"""End-to-end tests for MinKitchen. Needs Python with playwright, plus Chrome.
+"""End-to-end tests for MinKitchen. Needs Python with playwright and opencv-python, plus Chrome and openssl.
 
   python "Tests/Run Tests.py"            run everything
   python "Tests/Run Tests.py" timer      run only tests whose name contains "timer"
 
-Every test gets its own throwaway kitchen with made-up food (see Test Kitchen.py), so
-the real kitchen_data.json is never touched. Set MINKITCHEN_APP to the path of another
-copy of MinKitchen.pyw to test that one instead.
+The tests use a stand-in for GitHub with made-up food (see Test Server.py), so the real
+kitchen is never touched. Set MINKITCHEN_SITE to another copy's folder to test that one.
 """
+import importlib.util
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import time
 import traceback
-import urllib.error
-import urllib.request
 
 from playwright.sync_api import sync_playwright
 
+sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
-ONLY = sys.argv[1] if len(sys.argv) > 1 else ""
 CHROME = os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chrome")
+URL = "https://ydnim.github.io/MinKitchen/"
 PC = {"width": 1100, "height": 850}
 PHONE = {"width": 412, "height": 915}
+AT_ONCE = 4
 TESTS = []
+
+_spec = importlib.util.spec_from_file_location("server", os.path.join(HERE, "Test Server.py"))
+github = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(github)
 
 
 def test(f):
@@ -35,103 +38,263 @@ def test(f):
 
 
 class Kitchen:
-    """One throwaway server, and windows open on it."""
+    """One throwaway kitchen on the stand-in GitHub, and windows open on it."""
+    url = URL
 
-    def __init__(self, browser):
-        self.browser = browser
-        self.folder = tempfile.mkdtemp()
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
-        self.url = "http://127.0.0.1:%d/" % self.port
+    def __init__(self, browser, hub):
+        self.browser, self.hub = browser, hub
+        hub.reset(json.dumps(github.kitchen()))
         self.errors = []
         self.contexts = []
-        self.start()
 
-    def start(self, data=None):
-        self.server = subprocess.Popen([sys.executable, os.path.join(HERE, "Test Kitchen.py"), self.folder, str(self.port)], cwd=self.folder)
-        for _ in range(100):
-            try:
-                socket.create_connection(("127.0.0.1", self.port), 0.2).close()
-                if data:            # the test server starts with its own made-up food
-                    with open(os.path.join(self.folder, "kitchen_data.json"), "w", encoding="utf-8") as f:
-                        json.dump(data, f)
-                return
-            except OSError:
-                time.sleep(0.05)
-        raise RuntimeError("the test server didn't start")
-
-    def open(self, size=PC, **options):
+    def device(self, size=PC, key=github.GOOD_KEY, **options):
+        """A browser of its own. Its windows share one storage, like on a real device."""
         if size == PHONE:
             options = {"is_mobile": True, "has_touch": True, **options}     # so it has a phone's scrollbars
         context = self.browser.new_context(viewport=size, **options)
         self.contexts.append(context)
-        page = context.new_page()
-        page.set_default_timeout(5000)
+        context.set_default_timeout(5000)
+        if key:
+            context.add_init_script("if(!localStorage.getItem('minkitchen-key')) localStorage.setItem('minkitchen-key','%s')" % key)
+        return context
+
+    def window(self, device, wait="#nav button", url=URL):
+        page = device.new_page()
         page.on("pageerror", lambda e: self.errors.append(str(e)))
-        page.goto(self.url)
-        page.wait_for_selector("#nav button")
+        page.on("console", lambda m: self.errors.append(m.text) if "Content Security Policy" in m.text else None)
+        page.goto(url)
+        page.wait_for_selector(wait)
         return page
 
+    def open(self, size=PC, **options):
+        return self.window(self.device(size, **options))
+
     def saved(self):
-        with open(os.path.join(self.folder, "kitchen_data.json"), encoding="utf-8") as f:
-            return json.load(f)
+        return json.loads(self.hub.raw)
 
     def item(self, kind, id):
         return next((x for x in self.saved()[kind] if x["id"] == id), None)
 
-    def request(self, path, method="GET", body=None, **headers):
-        r = urllib.request.Request(self.url + path, body, {k.replace("_", "-"): v for k, v in headers.items()}, method=method)
-        try:
-            with urllib.request.urlopen(r, timeout=5) as a:
-                return a.status, a.headers, a.read()
-        except urllib.error.HTTPError as e:
-            return e.code, e.headers, e.read()
+    def edit(self, change):
+        """A save from some other device."""
+        d = self.saved()
+        change(d)
+        self.hub.save(json.dumps(d).encode())
 
     def close(self):
         for c in self.contexts:
             c.close()
-        self.server.terminate()
-        self.server.wait()
-        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def until(page, js, seconds=15):
+    """Playwright's own wait_for_function is blocked by the page's security rules."""
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            if page.evaluate("!!(%s)" % js):
+                return
+        except Exception as e:
+            if "navigation" not in str(e) and "not defined" not in str(e):
+                raise
+        time.sleep(0.05)
+    raise AssertionError("never happened: " + js)
+
+
+def read_code(picture):
+    """What a phone's camera reads in a QR code."""
+    import base64
+    import cv2
+    import numpy
+    return cv2.QRCodeDetector().detectAndDecode(cv2.imdecode(numpy.frombuffer(base64.b64decode(picture.split(",")[1]), numpy.uint8), 1))[0]
 
 
 def settle(page):
     """Waits until everything is saved."""
-    page.wait_for_timeout(300)
-    page.wait_for_function("!dirty && !saving")
+    until(page, "!dirty && !saving")
+
+
+def by_id(d, kind, id):
+    return next(x for x in d[kind] if x["id"] == id)
 
 
 def same(got, want):
     assert got == want, "got %r, expected %r" % (got, want)
 
 
-# ---------------------------------------------------------------- saving and syncing ----
+# ---------------------------------------------------------------- setting up ----
 
 @test
-def another_device_change_shows_right_away(k):
+def first_time_connect_and_import(k):
+    # Like an old kitchen file: indented, with accents, an item without an id, and fields the page doesn't know.
+    old = github.kitchen()
+    del old["inventory"][8]["id"]
+    old["inventory"][0].update(name="Jalapeño ½", shelf={"row": 2})
+    old["recipes"].append({"id": "r9", "name": "Old style", "servings": 2, "ingredients": [{"name": "Eggs", "amount": "2"}]})
+    old["someday"] = ["keep me"]
+    text = json.dumps(old, ensure_ascii=False, indent=2)
+    k.hub.reset(None)
+    page = k.window(k.device(key=None), "#keyInput")
+    link = page.locator("#cover li a").get_attribute("href")
+    assert "contents=write" in link and "expires_in=none" in link, link
+    for key, want in (("", "Paste your access key first"), ("github_pat_wrong", "didn’t accept that key"), (github.OTHER_KEY, "can’t open MinKitchen-Data")):
+        page.fill("#keyInput", key)
+        page.click("#keyForm .primary")
+        page.wait_for_selector("#keyMsg >> text=" + want)
+    page.fill("#keyInput", "  %s\n" % github.GOOD_KEY)
+    page.click("#keyForm .primary")
+    page.wait_for_selector("text=Bring in your kitchen")
+    page.set_input_files("#fileInput", {"name": "x.json", "mimeType": "application/json", "buffer": b'{"feeds":[]}'})
+    page.wait_for_selector("text=isn’t a MinKitchen kitchen")
+    same(k.hub.raw, None)
+    page.set_input_files("#fileInput", {"name": "kitchen_data.json", "mimeType": "application/json", "buffer": text.encode()})
+    page.wait_for_selector("text=2 prepped meals, 9 inventory items, and 5 recipes came in")
+    settle(page)
+    same(k.hub.history[0], text.encode())           # the file itself, byte for byte
+    now = k.saved()
+    assert now["inventory"][8].pop("id"), "no id"
+    del now["recipes"][4]["sections"], old["recipes"][4]["ingredients"]
+    same(now, old)                                  # and nothing else changed
+    phone = k.open(PHONE)
+    same(phone.evaluate("DB.inventory[0].name"), "Jalapeño ½")
+
+
+@test
+def start_empty_and_read_only_key(k):
+    k.hub.reset(None)
+    page = k.window(k.device(key=github.READ_KEY), "text=Start empty")
+    page.click("text=Start empty")
+    page.wait_for_selector("text=This key can’t save")
+    page = k.window(k.device(), "text=Start empty")
+    page.click("text=Start empty")
+    page.wait_for_selector("#nav button")
+    page.evaluate("DB.inventory.push({id:'n1',name:'Rice',qty:1,startQty:1}); save()")
+    settle(page)
+    same([i["name"] for i in k.saved()["inventory"]], ["Rice"])
+
+
+@test
+def phone_is_set_up_by_scanning_the_code(k):
+    pc = k.open()
+    pc.click("#menuBtn")
+    pc.click("text=Set up phone")
+    pc.wait_for_selector(".qr svg")
+    pc.evaluate("""() => new Promise(done=>{ const s=new XMLSerializer().serializeToString($('.qr svg')), i=new Image();
+        i.onload=()=>{ const c=document.createElement('canvas'); c.width=c.height=600; c.getContext('2d').drawImage(i,0,0,600,600); window.shot=c.toDataURL(); done(); };
+        i.src='data:image/svg+xml;base64,'+btoa(s); })""")
+    link = read_code(pc.evaluate("shot"))
+    same(link, URL + "#key=" + github.GOOD_KEY)
+    device = k.device(PHONE, key=None)
+    phone = k.window(device, url=link)
+    same(phone.evaluate("[location.href, localStorage.getItem('minkitchen-key')]"), [URL, github.GOOD_KEY])
+    # A link with a key that doesn't work can't replace one that does.
+    again = k.window(device, url=URL + "#key=github_pat_wrong")
+    same(again.evaluate("[location.href, localStorage.getItem('minkitchen-key')]"), [URL, github.GOOD_KEY])
+
+
+@test
+def a_dead_key_can_be_replaced_without_losing_changes(k):
+    device = k.device()
+    page = k.window(device)
+    page.evaluate("KEY='github_pat_revoked'; localStorage.setItem('minkitchen-key',KEY); usedUp('i1')")
+    page.click("#saveBar >> text=Enter a new key")
+    page.fill("#keyInput", github.GOOD_KEY)
+    page.click("#keyForm .primary")
+    until(page, "DB && started && !dirty && !saving")
+    same(k.item("inventory", "i1")["qty"], 0)
+    same(page.locator("#saveBar:visible").count(), 0)
+
+
+# ---------------------------------------------------------------- saving ----
+
+@test
+def another_device_change_shows_when_you_come_back(k):
     a, b = k.open(), k.open(PHONE)
     a.evaluate("usedUp('i1')")
-    b.wait_for_function("DB.inventory.find(i=>i.id==='i1').qty===0")
-
-
-@test
-def edit_made_while_other_changes_load_is_kept(k):
-    page, other = k.open(), k.open()
-    page.evaluate("""() => { const real=window.fetch; window.fetch=async(u,o)=>{ const r=await real(u,o);
-        if(u==='data'&&!(o&&o.method)) await new Promise(f=>setTimeout(f,600)); return r; }; }""")
-    other.evaluate("usedUp('i1')")
-    page.wait_for_timeout(1300)
-    page.evaluate("bumpPrep('p2',1)")          # while the other window's change is still loading
-    page.wait_for_timeout(1500)
-    settle(page)
-    same(k.item("prepped", "p2")["servings"], 5)
-    same(k.item("inventory", "i1")["qty"], 0)
+    settle(a)
+    b.evaluate("window.dispatchEvent(new Event('focus'))")
+    until(b, "DB.inventory.find(i=>i.id==='i1').qty===0")
+    k.hub.reads.clear()
+    b.evaluate("refreshIfStale()")
+    b.wait_for_timeout(300)
+    same(k.hub.reads, [304])        # nothing new, so the kitchen isn't sent again
 
 
 @test
 def edits_on_both_devices_merge(k):
     a, b = k.open(), k.open()
+    a.evaluate("usedUp('i1'); del('recipes','r2'); $('#cfyes').click()")
+    b.evaluate("bumpPrep('p2',1); DB.inventory.find(i=>i.id==='i1').notes='Top shelf'; DB.inventory.push({id:'n1',name:'Rice',qty:1,startQty:1}); save()")
+    settle(a), settle(b)
+    i = k.item("inventory", "i1")
+    same((i["qty"], i["notes"], k.item("prepped", "p2")["servings"], k.item("recipes", "r2"), k.item("inventory", "n1")["qty"]), (0, "Top shelf", 5, None, 1))
+    same(b.locator("#notes .note").count(), 0)
+
+
+@test
+def the_same_thing_changed_on_both_says_so(k):
+    page = k.open()
+
+    def other(d):
+        by_id(d, "inventory", "i3").update(qty=6, unit="count")
+        by_id(d, "recipes", "r1")["instructions"] = "Written on the phone"
+        by_id(d, "prepped", "p1")["notes"] = "Changed on the phone"
+        d["prepped"] = [p for p in d["prepped"] if p["id"] != "p2"]
+    k.edit(other)
+    page.evaluate("""() => { DB.inventory.find(i=>i.id==='i3').qty=2; DB.recipes[0].instructions='Written on the PC';
+        DB.prepped=DB.prepped.filter(p=>p.id!=='p1'); DB.prepped[0].servings=3; save(); }""")
+    settle(page)
+    same(k.item("inventory", "i3")["qty"], 2)
+    same({r["name"]: r["instructions"] for r in k.saved()["recipes"] if "Cumin" in r["name"]},
+         {"Cumin rice": "Written on the PC", "Cumin rice (other device)": "Written on the phone"})
+    same((k.item("prepped", "p1")["notes"], k.item("prepped", "p2")["servings"]), ("Changed on the phone", 3))
+    notes = page.inner_text("#notes")
+    for text in ("“Eggs” was changed on two devices. This one’s change was kept: 2. The other one said: 6.", "Both versions are in Recipes",
+                 "“Chicken curry” was deleted on one device", "“Lentil soup with spinach and roasted garlic” was deleted"):
+        assert text in notes, "%r isn't in %r" % (text, notes)
+    page.click("#notes button >> nth=0")
+    same(page.locator("#notes .note").count(), 3)
+
+
+@test
+def no_internet_keeps_changes_and_saves_later(k):
+    device = k.device()
+    page = k.window(device)
+    until(page, "navigator.serviceWorker.controller")
+    page.wait_for_timeout(500)
+    k.hub.offline = True
+    page.evaluate("savedMsg='Saved'; usedUp('i1')")
+    page.wait_for_selector("text=No internet. Your changes are kept on this device")
+    page.close()
+    page = k.window(device)                 # opens without internet, with the change still there
+    until(page, "DB.inventory.find(i=>i.id==='i1').qty===0")
+    until(page, "document.fonts.check('700 16px Vollkorn')")
+    k.edit(lambda d: by_id(d, "inventory", "i2").update(qty=7))       # meanwhile, on the other device
+    k.hub.offline = False
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    settle(page)
+    same((k.item("inventory", "i1")["qty"], k.item("inventory", "i2")["qty"]), (0, 7))
+    same(page.locator("#saveBar:visible").count(), 0)
+    same(page.evaluate("Object.keys(localStorage).filter(x=>x.startsWith(WAITING)).length"), 0)
+
+
+@test
+def closing_right_after_a_change_still_saves(k):
+    device = k.device()
+    page = k.window(device)
+    until(page, "navigator.serviceWorker.controller")
+    page.evaluate("usedUp('i1')")
+    page.close(run_before_unload=True)
+    k.window(k.device(PHONE)).wait_for_timeout(1500)
+    same(k.item("inventory", "i1")["qty"], 0)
+    page = k.window(device)
+    settle(page)
+    same(len(k.hub.history), 2)             # not saved a second time
+
+
+@test
+def two_windows_on_one_device(k):
+    device = k.device()
+    a, b = k.window(device), k.window(device)
     a.evaluate("usedUp('i1')")
     b.evaluate("bumpPrep('p2',1)")
     settle(a), settle(b)
@@ -139,17 +302,123 @@ def edits_on_both_devices_merge(k):
 
 
 @test
-def save_that_never_answers_is_tried_again(k):
+def lost_answer_is_not_a_conflict(k):
     page = k.open()
-    page.evaluate("""() => { const t=AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout=()=>t(400);
-        const real=window.fetch; let first=true;
-        window.fetch=(u,o)=>{ if(o&&o.method==='POST'&&first){ first=false;
-            return new Promise((_,no)=>o.signal&&o.signal.addEventListener('abort',no)); } return real(u,o); }; }""")
+    k.hub.fail = ["lost"]
     page.evaluate("bumpPrep('p2',1)")
+    settle(page)
+    same((k.item("prepped", "p2")["servings"], len(k.hub.history), page.locator("#notes .note").count()), (5, 2, 0))
+
+
+@test
+def busy_and_hanging_github_are_tried_again(k):
+    page = k.open()
+    for fail, want in ((500, "GitHub isn’t answering"), (403, "GitHub isn’t answering"), ("hang", "No internet")):
+        k.hub.fail = [fail]
+        page.evaluate("() => { if(!window.t){ window.t=AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout=()=>t(800); } bumpPrep('p2',1); }")
+        page.wait_for_selector("#saveBar >> text=" + want)
+        page.evaluate("flush()")
+        settle(page)
+        page.wait_for_selector("#saveBar", state="hidden")
+    same(k.item("prepped", "p2")["servings"], 7)
+
+
+@test
+def an_older_copy_from_github_is_ignored(k):
+    page = k.open()
+    page.evaluate("usedUp('i1')")
+    settle(page)
+    k.hub.stale = 1
+    page.evaluate("refreshIfStale()")
+    page.wait_for_timeout(300)
+    same(page.evaluate("DB.inventory[0].qty"), 0)
+    # The other device saves, and GitHub answers with the oldest version once more.
+    k.edit(lambda d: by_id(d, "inventory", "i2").update(qty=7))
+    k.hub.history[-2] = k.hub.history[0]
+    k.hub.stale = 1
+    page.evaluate("bumpPrep('p2',1)")
+    settle(page)
+    same((k.item("inventory", "i1")["qty"], k.item("inventory", "i2")["qty"], k.item("prepped", "p2")["servings"]), (0, 7, 5))
+
+
+@test
+def edit_made_while_saving_is_kept(k):
+    page = k.open()
+    k.hub.slow = 0.7
+    page.evaluate("usedUp('i1'); flush(); setTimeout(()=>bumpPrep('p2',1),200)")
+    page.wait_for_timeout(400)
+    settle(page)
+    same((k.item("inventory", "i1")["qty"], k.item("prepped", "p2")["servings"]), (0, 5))
+
+
+@test
+def damaged_file_is_never_overwritten(k):
+    page = k.open()
+    k.hub.save(b'{"prepped":[],')
+    page.evaluate("usedUp('i1')")
+    page.wait_for_selector("#saveBar >> text=can’t be read")
+    same(k.hub.raw, b'{"prepped":[],')
+    page = k.window(k.device(), "text=couldn’t be read")
+    assert page.locator("a[href*='commits/main/kitchen_data.json']").count()
+
+
+@test
+def a_kitchen_over_1_mb_loads(k):
+    k.edit(lambda d: d["recipes"][0].update(notes="é" * 600000))
+    page = k.open()
+    same(page.evaluate("DB.recipes[0].notes.length"), 600000)
+    page.evaluate("usedUp('i1')")
+    settle(page)
+    same((k.item("inventory", "i1")["qty"], len(k.item("recipes", "r1")["notes"])), (0, 600000))
+
+
+@test
+def full_browser_storage_still_saves(k):
+    device = k.device()
+    device.add_init_script("Storage.prototype.setItem=new Proxy(Storage.prototype.setItem,{apply(f,s,a){ if(/saved|waiting/.test(a[0])) throw new Error('full'); return f.apply(s,a); }})")
+    page = k.window(device)
+    page.evaluate("usedUp('i1')")
+    settle(page)
+    same(k.item("inventory", "i1")["qty"], 0)
+    k.hub.offline = True
+    page.evaluate("bumpPrep('p2',1)")
+    page.wait_for_selector("text=keep this window open")
+
+
+@test
+def newer_version_loads_by_itself(k):
+    page = k.open()
+    until(page, "version")
+    page.evaluate("window.old=true; TMR.total=60; versionAt=0; comeBack()")
+    k.hub.version = "2"
+    page.wait_for_timeout(300)
+    page.evaluate("versionAt=0; comeBack()")
+    page.wait_for_timeout(500)
+    same(page.evaluate("window.old"), True)         # a timer is running
+    page.evaluate("TMR.total=0; versionAt=0; comeBack()")
     page.wait_for_timeout(1000)
-    assert "Not saved" in page.inner_text("body"), "nothing says the save failed"
-    page.wait_for_function("!dirty && !saving", timeout=8000)
-    same(k.item("prepped", "p2")["servings"], 5)
+    same(page.evaluate("window.old===undefined && started"), True)
+
+
+@test
+def only_talks_to_github(k):
+    device = k.device()
+    asked = set()
+    device.on("request", lambda r: asked.add(r.url.split("/")[2]) if r.url.startswith("http") else None)
+    page = k.window(device)
+    page.wait_for_timeout(500)
+    same(asked, {"ydnim.github.io", "api.github.com"})
+    same(page.evaluate("fetch('https://evil.example/').then(()=>'sent',()=>'blocked')"), "blocked")
+    k.errors.clear()
+
+
+@test
+def the_page_can_be_installed(k):
+    page = k.open()
+    session = page.context.new_cdp_session(page)
+    errors = {e["errorId"] for e in session.send("Page.getInstallabilityErrors")["installabilityErrors"]}
+    same(errors - {"in-incognito", "not-from-secure-origin"}, set())      # the test's private window and certificate
+    same(page.evaluate("getComputedStyle(document.querySelector('header')).backgroundColor"), "rgb(227, 194, 247)")
 
 
 @test
@@ -181,128 +450,6 @@ def number_ids_still_work(k):
     page.evaluate("DB.prepped[1].id=77; ensureIds(); render()")
     page.click("button[onclick=\"bumpPrep('77',1)\"]")
     same(page.evaluate("DB.prepped[1].servings"), 5)
-
-
-# ---------------------------------------------------------------- the server ----
-
-@test
-def phone_needs_the_code(k):
-    same(k.request("data", X_Test_Phone="1")[0], 401)
-    status, headers, _ = k.request("pair", "POST", b'{"code":"123456"}', X_Test_Phone="1")
-    same(status, 200)
-    cookie = headers["Set-Cookie"].split(";")[0]
-    same(k.request("data", X_Test_Phone="1", Cookie=cookie)[0], 200)
-
-
-@test
-def phone_always_installs_from_the_address_without_a_port(k):
-    import http.client
-    import threading
-    app = load_app(APP)
-
-    def ask(from_pc, phone_port):
-        app.Handler._from_this_pc = lambda self: from_pc
-        server.phone_port = phone_port
-        c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
-        c.request("GET", "/", headers={"Host": "192.168.1.11:8791"})
-        r = c.getresponse()
-        return r.status, r.getheader("Location"), r.read().decode()
-
-    with app.Server(("127.0.0.1", 0), app.Handler) as server:
-        server.key = "x" * 64
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        same(ask(False, 80)[:2], (302, "http://192.168.1.11/"))
-        same(ask(True, 80)[0], 200)             # the PC's own window stays put
-        status, _, page = ask(False, 8791)      # port 80 was taken, so there's nowhere to send it
-        same(status, 200)
-        assert 'rel="manifest"' in page, "installing from the code page makes a plain shortcut"
-        server.shutdown()
-
-
-@test
-def folder_can_be_deleted_or_updated_after_closing(k):
-    if os.path.exists("/proc"):
-        assert os.readlink("/proc/%d/cwd" % k.server.pid) != k.folder, "the program sits in its own folder"
-
-
-@test
-def stops_soon_after_everything_is_closed(k):
-    app = load_app(APP)
-    app.CLOSE_AFTER, app.SEEN_WAIT = 0, 4
-    stopped = []
-    presence = app.Presence(lambda: stopped.append(True))
-    presence.joined("pc")
-    time.sleep(7)
-    same(stopped, [])               # an open PC window counts for as long as it's open
-    presence.seen("phone")
-    presence.closed("pc")
-    presence.dropped("pc")
-    for _ in range(4):
-        time.sleep(2)
-        presence.seen("phone")
-    same(stopped, [])               # the phone is in use
-    time.sleep(10)
-    same(stopped, [True])           # the phone went quiet without a goodbye
-
-
-@test
-def unsaved_changes_survive_closing_the_phone(k):
-    page = k.open(PHONE)
-    k.server.terminate()
-    k.server.wait()
-    page.evaluate("DB.inventory.find(i=>i.id==='i1').qty=77; save()")
-    page.wait_for_selector("#saveBar")
-    assert "isn\u2019t running" in page.inner_text("#saveBar")
-    context = page.context
-    page.close()                    # swiped away while the PC is off
-    # Meanwhile the PC changed something else.
-    data = k.saved()
-    next(i for i in data["inventory"] if i["id"] == "i2")["qty"] = 9
-    k.start(data)
-    page = context.new_page()
-    page.goto(k.url)
-    page.wait_for_function("document.body.innerText.includes('Saved the changes you made last time')")
-    same((k.item("inventory", "i1")["qty"], k.item("inventory", "i2")["qty"]), (77, 9))
-    same(page.evaluate("localStorage.getItem('minkitchen-unsaved')"), None)
-    k.errors.clear()
-
-
-@test
-def odd_pairing_code_gets_an_answer(k):
-    same(k.request("pair", "POST", '{"code":"١٢٣"}'.encode(), X_Test_Phone="1")[0], 403)
-
-
-@test
-def damaged_data_file_is_reported_and_recognized(k):
-    with open(os.path.join(k.folder, "kitchen_data.json"), "w") as f:
-        f.write("{oops")
-    status, headers, _ = k.request("data", "HEAD")
-    status, headers, _ = k.request("data")
-    same(status, 500)
-    with open(os.path.join(k.folder, "kitchen_data.json"), "wb") as f:
-        f.write(b"\xff")
-    assert k.request("data")[1]["X-Data-Version"] is not None, "a second start would blame another program"
-
-
-@test
-def other_sites_are_refused(k):
-    same(k.request("data", "POST", b"{}", Origin="http://evil.example")[0], 403)
-    same(k.request("data", Host="evil.example")[0], 403)
-    same(k.request("")[1]["X-Frame-Options"], "DENY")
-
-
-@test
-def opens_without_internet(k):
-    context = k.browser.new_context(viewport=PC)
-    k.contexts.append(context)
-    outside = []
-    context.route(lambda u: "127.0.0.1" not in u, lambda r: outside.append(r.request.url))   # never answers
-    page = context.new_page()
-    page.goto(k.url, wait_until="commit")
-    page.wait_for_selector("#nav button", timeout=3000)
-    page.wait_for_timeout(300)
-    same(outside, [])
-    same(page.evaluate("document.fonts.check('700 16px Vollkorn') && [...document.fonts].filter(f=>f.status==='loaded').length"), 2)
 
 
 # ---------------------------------------------------------------- amounts, cooking and stock ----
@@ -521,7 +668,8 @@ def every_screen_fits(k):
 @test
 def every_food_picture_exists(k):
     page = k.open()
-    svg = k.request("food.svg")[2].decode()
+    with open(os.path.join(github.SITE, "Food.svg"), encoding="utf-8") as f:
+        svg = f.read()
     used = page.evaluate("""() => [...FOOD_WORDS.map(w=>w[0]), ...Object.values(CAT_ART), 'pot', 'jarred', 'book', 'cart', 'plate']""")
     same([u for u in used if 'id="%s"' % u not in svg], [])
 
@@ -689,82 +837,6 @@ def window_opens_where_it_was_left(k):
     same(page.evaluate(WINDOW_BOX), [580, 300, 1400, 800])
 
 
-def load_app(path):
-    import importlib.machinery
-    import types
-    app = types.ModuleType("app")
-    app.__file__ = path
-    importlib.machinery.SourceFileLoader("app", path).exec_module(app)
-    return app
-
-
-APP = os.environ.get("MINKITCHEN_APP") or os.path.join(os.path.dirname(HERE), "MinKitchen.pyw")
-
-
-@test
-def adds_itself_to_the_start_menu(k):
-    # Pretends to be Windows, with a stand-in for the PowerShell command that makes the shortcut.
-    real, made, works = subprocess.run, [], [True]
-
-    def run(command, env, **options):
-        if not works[0]:
-            raise subprocess.CalledProcessError(1, command)
-        made.append((env["MIN_APP"], os.path.basename(env["MIN_ICON"])))
-        os.makedirs(os.path.dirname(env["MIN_LINK"]), exist_ok=True)
-        open(env["MIN_LINK"], "w").close()
-
-    def open_app_in(folder, icon=None):
-        os.makedirs(folder, exist_ok=True)
-        shutil.copy(APP, folder)
-        shutil.copy(os.path.join(os.path.dirname(HERE), "MinKitchen Icon.ico"), folder)
-        if icon:
-            with open(os.path.join(folder, "MinKitchen Icon.ico"), "wb") as f:
-                f.write(icon)
-        load_app(os.path.join(folder, "MinKitchen.pyw")).add_to_start_menu()
-
-    before, platform = dict(os.environ), sys.platform
-    here, moved, local = (os.path.join(k.folder, n) for n in ("Mindy's Apps", "Moved", "Local"))
-    icons = os.path.join(local, "Min App Icons")
-    try:
-        os.environ.update(APPDATA=os.path.join(k.folder, "Roaming"), LOCALAPPDATA=local)
-        sys.platform, subprocess.run = "win32", run
-        works[0] = False
-        open_app_in(here)
-        same(os.listdir(icons), [])         # it didn't work, so the next start tries again
-        works[0] = True
-        with open(os.path.join(icons, "MinKitchen 12345678.ico"), "w"), open(os.path.join(icons, "MinTorrent 1.ico"), "w"):
-            pass
-        open_app_in(here)
-        open_app_in(here)
-        same(len(made), 1)                  # only the first time
-        same(made[0][0], os.path.join(here, "MinKitchen.pyw"))
-        same(sorted(os.listdir(icons)), sorted([made[0][1], "MinTorrent 1.ico"]))
-        open_app_in(here, b"new picture")
-        same(len(made), 2)
-        open_app_in(moved, b"new picture")
-        same(made[2][0], os.path.join(moved, "MinKitchen.pyw"))
-        same(len({icon for _, icon in made}), 3)
-        shutil.rmtree(os.environ["APPDATA"])
-        open_app_in(moved, b"new picture")
-        same(len(made), 4)                  # the shortcut was deleted, so it comes back
-    finally:
-        sys.platform, subprocess.run = platform, real
-        os.environ.clear()
-        os.environ.update(before)
-
-
-@test
-def opens_the_installed_window_when_there_is_one(k):
-    app = load_app(APP)
-    chrome, url = os.path.join(k.folder, "Chrome"), "http://localhost:8791"
-    same(app.installed_app(url, chrome), None)
-    os.makedirs(os.path.join(chrome, "Default"))
-    same(app.installed_app(url, chrome), None)
-    # The name real Chrome gave this address when MinKitchen was installed in it.
-    os.makedirs(os.path.join(chrome, "Profile 1", "Web Applications", "Manifest Resources", "mdgcocdbdfgkhlgjkfdkgfcbeaicbdll"))
-    same(app.installed_app(url, chrome), ["--profile-directory=Profile 1", "--app-id=mdgcocdbdfgkhlgjkfdkgfcbeaicbdll"])
-
-
 @test
 def buttons_that_would_do_nothing(k):
     page = k.open(PHONE)
@@ -862,25 +934,39 @@ def recipe_round_trip(k):
     same(k.saved()["prepped"][-1]["name"], "Toast & jam <b>")
 
 
-def main():
+def run(part):
     failed = 0
+    folder = tempfile.mkdtemp()
+    server = github.start(folder)
+    only = sys.argv[1] if len(sys.argv) > 1 else ""
     with sync_playwright() as p:
         # Playwright hides scrollbars unless it's told not to.
-        browser = p.chromium.launch(executable_path=CHROME, ignore_default_args=["--hide-scrollbars"])
-        for t in TESTS:
-            if ONLY not in t.__name__:
+        browser = p.chromium.launch(executable_path=CHROME, ignore_default_args=["--hide-scrollbars"], args=[
+            "--no-proxy-server", "--ignore-certificate-errors",
+            "--host-resolver-rules=MAP * 127.0.0.1:%d" % server.server_address[1]])
+        for n, t in enumerate(t for t in TESTS if only in t.__name__):
+            if n % AT_ONCE != part:
                 continue
-            k = Kitchen(browser)
+            k = Kitchen(browser, server.hub)
             try:
                 t(k)
                 assert not k.errors, "errors on the page: %s" % k.errors
-                print("ok    ", t.__name__)
+                print("ok    ", t.__name__, flush=True)
             except Exception as e:
                 failed += 1
-                print("FAILED", t.__name__, "|", str(e).splitlines()[0] if str(e) else traceback.format_exc().splitlines()[-3].strip())
+                print("FAILED", t.__name__, "|", str(e).splitlines()[0] if str(e) else traceback.format_exc().splitlines()[-3].strip(), flush=True)
             finally:
                 k.close()
         browser.close()
+    shutil.rmtree(folder, ignore_errors=True)
+    return failed
+
+
+def main():
+    if "TEST_PART" in os.environ:
+        sys.exit(run(int(os.environ["TEST_PART"])))
+    parts = [subprocess.Popen([sys.executable] + sys.argv, env=dict(os.environ, TEST_PART=str(n))) for n in range(AT_ONCE)]
+    failed = sum(p.wait() for p in parts)
     print("\n%s" % ("All passed." if not failed else "%d failed." % failed))
     sys.exit(1 if failed else 0)
 

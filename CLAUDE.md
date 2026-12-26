@@ -1,0 +1,18 @@
+# MinKitchen: project context
+
+Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, straight from `main`
+(no build step). Until 2026-12-26 it was a Python program on her PC (`MinKitchen.pyw`).
+
+- `index.html`, `Kitchen.css`, `Kitchen.js`: the app. `Food.svg`: every food drawing. `QR Code.js`: third party, only loaded for "Set up phone".
+- **This repo is public.** Kitchen data, keys and personal details never go in it.
+- The kitchen is `kitchen_data.json` in the private repo `ydniM/MinKitchen-Data`, read and written through GitHub's contents
+  API with a fine-grained key (Contents only, that repo only) in localStorage (`minkitchen-key`). Never change the file's format in a way that loses data.
+- ydnim.github.io is shared with MinReader and MinTools, so localStorage names start with `minkitchen-`, the cache is
+  `minkitchen`, and there are no outside scripts. The page's security policy only allows GitHub.
+- **Saving:** a save names the version it started from, and GitHub refuses it if there's a newer one. `merge` then puts this
+  window's changes on top, field by field. Anything it can't combine is shown in a message, never dropped silently.
+- Unsaved changes also sit in localStorage (`minkitchen-waiting-<window>`) until GitHub has them. The next window picks up
+  what a closed one left. A closing window hands its save to the service worker.
+- Right after a save GitHub can still answer with the version before it (`outdated`).
+- Scrollbars are the browser's own, styled in CSS. Never script them.
+- Tests: `python "Tests/Run Tests.py"`. They use a stand-in for GitHub at the real addresses, with made-up food. Never test on the real kitchen. Add a check for every fix.
