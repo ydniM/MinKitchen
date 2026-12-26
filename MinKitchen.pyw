@@ -563,13 +563,31 @@ def find_chrome():
     return None
 
 
+def installed_app(url, chrome_data=None):
+    """What to start Chrome with if MinKitchen was installed in it, or None. An installed app's
+    title bar uses MinKitchen's own color; a plain --app window's doesn't."""
+    if not chrome_data:
+        chrome_data = os.path.join(os.environ.get("LOCALAPPDATA") or "", "Google", "Chrome", "User Data")
+    # Chrome names an installed app after its address: hashed twice, with a to p as the digits.
+    code = hashlib.sha256(hashlib.sha256((url + "/").encode()).digest()).hexdigest()[:32]
+    app_id = "".join(chr(ord("a") + int(c, 16)) for c in code)
+    try:
+        profiles = sorted(os.listdir(chrome_data))
+    except OSError:
+        return None
+    for profile in profiles:
+        if os.path.isdir(os.path.join(chrome_data, profile, "Web Applications", "Manifest Resources", app_id)):
+            return ["--profile-directory=" + profile, "--app-id=" + app_id]
+    return None
+
+
 def open_app():
     """Opens the app in its own Chrome window (no tabs or address bar), or a normal tab."""
     url = "http://localhost:%d" % PORT
     chrome = find_chrome()
     if chrome:
         try:
-            subprocess.Popen([chrome, "--app=" + url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen([chrome] + (installed_app(url) or ["--app=" + url]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return
         except OSError:
             pass

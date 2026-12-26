@@ -6,6 +6,8 @@
 2. Put the files in a folder, like `Documents\Miscellaneous\Projects\MinKitchen`.
 3. Double-click `Make Shortcut.bat` to add it to the Start menu.
 
+**Matching title bar:** with MinKitchen open, go to `http://localhost:8791` in a normal Chrome tab and click the install icon at the right end of the address bar. Keep opening MinKitchen from its own shortcut, since Chrome's doesn't start the program.
+
 **Phone:** with MinKitchen open on the PC, go to the menu, **About & sync**. Type the address shown into the phone's browser, then enter the code shown there (only needed once per phone). If Windows asks about the firewall, allow Python on private networks.
 
 **Install on the phone (own window, no address bar):** in Chrome, go to `chrome://flags`, find **Insecure origins treated as secure**, enter the address (like `http://192.168.1.11`), set it to **Enabled**, and tap **Relaunch**. Then open the address, tap **⋮**, **Add to home screen**, **Install**. If the PC's address ever changes, update the flag.

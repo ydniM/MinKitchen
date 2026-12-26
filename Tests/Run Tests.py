@@ -552,6 +552,23 @@ def window_opens_at_1200_by_960(k):
 
 
 @test
+def opens_the_installed_window_when_there_is_one(k):
+    import importlib.machinery
+    import types
+    path = os.environ.get("MINKITCHEN_APP") or os.path.join(os.path.dirname(HERE), "MinKitchen.pyw")
+    app = types.ModuleType("app")
+    app.__file__ = path
+    importlib.machinery.SourceFileLoader("app", path).exec_module(app)
+    chrome, url = os.path.join(k.folder, "Chrome"), "http://localhost:8791"
+    same(app.installed_app(url, chrome), None)
+    os.makedirs(os.path.join(chrome, "Default"))
+    same(app.installed_app(url, chrome), None)
+    # The name real Chrome gave this address when MinKitchen was installed in it.
+    os.makedirs(os.path.join(chrome, "Profile 1", "Web Applications", "Manifest Resources", "mdgcocdbdfgkhlgjkfdkgfcbeaicbdll"))
+    same(app.installed_app(url, chrome), ["--profile-directory=Profile 1", "--app-id=mdgcocdbdfgkhlgjkfdkgfcbeaicbdll"])
+
+
+@test
 def buttons_that_would_do_nothing(k):
     page = k.open(PHONE)
     page.evaluate("DB.inventory.push({id:'e0',name:'Empty jar',qty:0,startQty:2,unit:'jar',category:'',location:'Freezer'}); TAB='inventory'; render()")
