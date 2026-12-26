@@ -542,13 +542,75 @@ def page_only_scrolls_when_it_has_to(k):
 @test
 def window_opens_at_1200_by_960(k):
     page = k.open()
-    page.evaluate("Object.assign(localStorage,{'mindys-kitchen-window':JSON.stringify({x:40,y:20,w:1216,h:941})}); sessionStorage.clear()")
+    page.evaluate("sessionStorage.clear()")
     page.add_init_script("""window.resizeTo=(w,h)=>{window.sized=[w,h]}; window.moveTo=(x,y)=>{window.moved=[x,y]};
         const real=matchMedia; window.matchMedia=q=>q.includes('standalone')?{matches:true}:real(q);
         Object.defineProperty(screen,'availHeight',{value:1400}); Object.defineProperty(screen,'availWidth',{value:2560});
         Object.defineProperty(window,'outerWidth',{get:()=>innerWidth+16});""")
     page.reload()
-    same(page.evaluate("[sized,moved]"), [[1214, 967], [40, 20]])   # 7px of each side is Windows' invisible edge
+    same(page.evaluate("[sized,moved]"), [[1214, 967], [673, 217]])   # centered, and 7px of each side is Windows' invisible edge
+
+
+# A pretend app window that a test can size, maximize, and turn from a tab into an app.
+PRETEND_WINDOW = """
+    window.box={x:0,y:0,w:2560,h:1400}; window.app=%s; window.stuck=%s;
+    window.resizeTo=(w,h)=>{ if(!stuck) Object.assign(box,{w,h}); }; window.moveTo=(x,y)=>{ if(!stuck) Object.assign(box,{x,y}); };
+    for(const [k,v] of Object.entries({outerWidth:'w',outerHeight:'h',screenX:'x',screenY:'y'})) Object.defineProperty(window,k,{get:()=>box[v]});
+    Object.defineProperty(window,'innerWidth',{get:()=>box.w-16});
+    Object.defineProperty(screen,'availHeight',{value:1400}); Object.defineProperty(screen,'availWidth',{value:2560});
+    const real=matchMedia, mode=new EventTarget(); Object.defineProperty(mode,'matches',{get:()=>app});
+    window.matchMedia=q=>q.includes('standalone')?mode:real(q);
+    window.install=()=>{ app=true; mode.dispatchEvent(new Event('change')); };"""
+WINDOW_SIZE = "[box.w,box.h]"
+WINDOW_BOX = "[box.x,box.y,box.w,box.h]"
+SAVED_WINDOW = "JSON.parse(localStorage.getItem('minkitchen-app-window'))"
+
+
+@test
+def installed_window_does_not_stay_huge(k):
+    # Installing turns the open tab into the app window, at the browser window's size, without a reload.
+    page = k.open()
+    page.add_init_script(PRETEND_WINDOW % ("false", "false"))
+    page.reload()
+    page.wait_for_timeout(700)
+    same(page.evaluate(WINDOW_SIZE), [2560, 1400])   # a normal tab is left alone
+    page.evaluate("install()")
+    page.wait_for_timeout(2000)
+    same(page.evaluate(WINDOW_BOX), [673, 217, 1214, 967])
+    same(page.evaluate(SAVED_WINDOW + ".w"), 1214)
+
+
+@test
+def maximized_window_is_sized_once_it_can_be(k):
+    page = k.open()
+    page.add_init_script(PRETEND_WINDOW % ("true", "true"))
+    page.evaluate("sessionStorage.clear()")
+    page.reload()
+    page.wait_for_timeout(800)
+    same(page.evaluate(SAVED_WINDOW), None)   # Chrome maximized it, so that isn't kept
+    page.evaluate("stuck=false; Object.assign(box,{x:50,y:50,w:2000,h:1100})")
+    page.wait_for_timeout(1300)
+    same(page.evaluate(WINDOW_BOX), [673, 217, 1214, 967])
+    page.evaluate("Object.assign(box,{w:1500,h:900})")
+    page.wait_for_timeout(700)
+    page.evaluate("Object.assign(box,{x:0,y:0,w:2560,h:1400})")
+    page.wait_for_timeout(700)
+    same(page.evaluate("(s=>[s.w,s.h,s.max])(" + SAVED_WINDOW + ")"), [1500, 900, True])   # maximized on purpose
+    # The window reports itself smaller while it closes.
+    page.evaluate("Object.assign(box,{x:0,y:0,w:900,h:600}); dispatchEvent(new Event('resize')); dispatchEvent(new Event('pagehide'))")
+    same(page.evaluate(SAVED_WINDOW + ".w"), 1500)
+
+
+@test
+def window_opens_where_it_was_left(k):
+    page = k.open()
+    page.add_init_script(PRETEND_WINDOW % ("true", "false") + " Object.assign(box,{x:500,y:300,w:1000,h:700});")
+    page.evaluate("localStorage.setItem('minkitchen-app-window',JSON.stringify({x:10,y:20,w:1400,h:800})); sessionStorage.clear()")
+    page.reload()
+    same(page.evaluate(WINDOW_BOX), [10, 20, 1400, 800])
+    page.evaluate("localStorage.setItem('minkitchen-app-window',JSON.stringify({x:5000,y:20,w:1400,h:800})); sessionStorage.clear(); ")
+    page.reload()   # it was left on a monitor that's gone
+    same(page.evaluate(WINDOW_BOX), [580, 300, 1400, 800])
 
 
 @test

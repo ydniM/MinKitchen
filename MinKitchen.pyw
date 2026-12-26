@@ -2692,38 +2692,70 @@ function _calOutside(e){ if(_calActive && !_calActive.pop.contains(e.target) && 
 function closeCal(){ if(_calActive){ const b=_calActive.btn; if(b) b.setAttribute("aria-expanded","false"); if(_calActive.onKey) document.removeEventListener("keydown",_calActive.onKey,true); _calActive.pop.remove(); _calActive=null; document.removeEventListener("mousedown",_calOutside,true); document.removeEventListener("touchstart",_calOutside,true); } }
 window.addEventListener("scroll", function(e){ if(_calActive && e.target===_calActive.pop) return; closeCal(); }, true);
 window.addEventListener("resize", closeCal);
-/* ---- remember the app window's size and position (PC app window only) ----
-   It opens at 1200 x 960, the same as MinTools, until it's resized. Chrome doesn't reliably
-   remember an app window's size, so the app does. It only runs in
-   the app-style window on a computer: a phone (touch screen) or a normal tab is skipped. */
-(function rememberAppWindow(){
-  if(!window.matchMedia || !matchMedia("(display-mode: standalone)").matches || !matchMedia("(pointer: fine)").matches) return;
-  const KEY="minkitchen-window", OLD_KEY="mindys-kitchen-window";
-  try{
-    if(!sessionStorage.getItem(KEY)){
-      const s=window.screen, left=s.availLeft||0, top=s.availTop||0;
-      let saved=JSON.parse(localStorage.getItem(KEY)||"null");
-      if(!saved){
-        // Windows counts an invisible edge around a window as part of it: all but 1px of the frame.
-        const edge=Math.min(7,Math.max(0,(window.outerWidth-window.innerWidth)/2-1)), old=JSON.parse(localStorage.getItem(OLD_KEY)||"null")||{};
-        saved={x:old.x??window.screenX, y:old.y??window.screenY, w:1200+2*edge, h:Math.min(960+edge,s.availHeight)};
-        saved.y=Math.max(top,Math.min(saved.y,top+s.availHeight-saved.h));
-        localStorage.removeItem(OLD_KEY);
-      }
-      const onScreen = saved.x+saved.w>left+100 && saved.x<left+s.availWidth-100 && saved.y>=top-20 && saved.y<top+s.availHeight-100;
-      window.resizeTo(saved.w,saved.h);
-      if(onScreen) window.moveTo(saved.x,saved.y);
+/* ---- the app window's size (PC app window only) ----
+   It first opens in the middle of the screen at 1200 x 960, the same as MinTools. After that
+   it opens where it was left. A phone (touch screen) or a normal tab is skipped. */
+(function sizeAppWindow() {
+  if (!window.matchMedia || !matchMedia('(pointer: fine)').matches) return;
+  const appWindow = matchMedia('(display-mode: standalone)');
+  // Installing turns the open tab into the app window without reloading the page, and that
+  // window copies the browser window's size, maximized or not.
+  if (appWindow.matches) start();
+  else appWindow.addEventListener('change', () => setTimeout(() => { if (appWindow.matches) start(); }, 300), { once: true });
+
+  function start() {
+    const KEY = 'minkitchen-app-window', s = window.screen;
+    const maximized = () => window.outerWidth >= s.availWidth && window.outerHeight >= s.availHeight;
+
+    function firstSize() {
+      // Windows counts an invisible edge around a window as part of it: all but 1px of the frame.
+      const edge = Math.min(7, Math.max(0, (window.outerWidth - window.innerWidth) / 2 - 1));
+      return { w: 1200 + 2 * edge, h: 960 + edge };
     }
-    sessionStorage.setItem(KEY,"1");
-  }catch(e){}
-  let last="";
-  function remember(){
-    const box={x:window.screenX,y:window.screenY,w:window.outerWidth,h:window.outerHeight}, text=JSON.stringify(box);
-    if(text===last || box.w<200 || box.h<200) return;
-    last=text; try{ localStorage.setItem(KEY,text); }catch(e){}
+    function place(b) {
+      const left = s.availLeft || 0, top = s.availTop || 0;
+      const w = Math.min(b.w, s.availWidth), h = Math.min(b.h, s.availHeight);
+      // Centered the first time, or if it would land off every screen (a monitor was unplugged).
+      const onScreen = b.x + w > left + 100 && b.x < left + s.availWidth - 100 &&
+                       b.y >= top - 20 && b.y < top + s.availHeight - 100;
+      window.resizeTo(w, h);
+      window.moveTo(onScreen ? b.x : Math.round(left + (s.availWidth - w) / 2),
+                    onScreen ? b.y : Math.round(top + (s.availHeight - h) / 2));
+    }
+
+    // `max` means it was maximized after it opened, not by Chrome.
+    let box = null, placed = false, last = '';
+    try { box = JSON.parse(localStorage.getItem(KEY)); } catch (_) {}
+    try {
+      if (!sessionStorage.getItem(KEY)) {
+        if (!box) { placed = !maximized(); place(firstSize()); }
+        else if (!box.max || !maximized()) place(box);
+      }
+      sessionStorage.setItem(KEY, '1');
+    } catch (_) { return; /* storage blocked: the window just opens at Chrome's size */ }
+
+    function save() {
+      if (maximized()) {
+        if (!box) return;
+        box.max = true;
+      } else if (!box && !placed) {
+        // It opened maximized, where a page can't always set the size. Now it can.
+        placed = true;
+        place(firstSize());
+        return;
+      } else {
+        if (window.outerWidth < 200 || window.outerHeight < 200) return;
+        box = { x: window.screenX, y: window.screenY, w: window.outerWidth, h: window.outerHeight };
+      }
+      const text = JSON.stringify(box);
+      if (text === last) return;
+      last = text;
+      try { localStorage.setItem(KEY, text); } catch (_) {}
+    }
+    // Checked on a timer, because moving a window fires no event, and because a window that's
+    // closing reports itself smaller than it was, so saving then would shrink it every time.
+    setInterval(save, 500);
   }
-  window.addEventListener("resize",remember); window.addEventListener("pagehide",remember);
-  setInterval(remember,1000);   // moving a window fires no event
 })();
 boot();
 
