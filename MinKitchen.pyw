@@ -49,7 +49,8 @@ CLOSE_AFTER = 15         # seconds the server waits, once every app window is cl
 FIRST_WINDOW_WAIT = 90   # seconds to wait for the first app window before giving up and stopping
 LOST_WAIT = 2 * 60 * 60  # a window whose connection dropped without closing (sleep, phone locked)
                          # keeps MinKitchen running this long, so it can reconnect
-HERE = os.path.dirname(os.path.abspath(__file__))
+APP_FILE = os.path.abspath(__file__)
+HERE = os.path.dirname(APP_FILE)
 DATA = os.path.join(HERE, "kitchen_data.json")
 KEYS = ("prepped", "inventory", "recipes")
 MAX_UPLOAD = 25 * 1024 * 1024    # 25 MB - far more than a kitchen will ever need
@@ -467,15 +468,26 @@ def lan_ip():
     return best if best and rank(best) < 9 else "127.0.0.1"
 
 
+def app_file_stamp():
+    """Changes when MinKitchen.pyw is updated. None if it was deleted."""
+    try:
+        s = os.stat(APP_FILE)
+        return s.st_mtime_ns, s.st_size
+    except OSError:
+        return None
+
+
 class Presence:
     """Keeps track of open app windows, and stops the server once none are left.
 
     A window says goodbye when it really closes. If its connection just drops (the PC slept,
     the phone locked, Chrome paused the window), it counts as still open for LOST_WAIT, so
-    MinKitchen keeps running and the window reconnects by itself."""
+    MinKitchen keeps running and the window reconnects by itself. If MinKitchen.pyw was updated
+    or deleted, it doesn't wait for those, so this old copy can't answer in the new one's place."""
 
     def __init__(self, stop):
         self._stop = stop
+        self._stamp = app_file_stamp()
         self._lock = threading.Lock()
         self._live = {}      # window id -> open connections
         self._lost = {}      # window id -> when its connection dropped without a goodbye
@@ -492,6 +504,8 @@ class Presence:
                 for wid, t in list(self._lost.items()):
                     if now - t > LOST_WAIT:
                         del self._lost[wid]
+                if self._lost and app_file_stamp() != self._stamp:
+                    self._lost.clear()
                 if self._live or self._lost:
                     self._empty_since = None
                     continue
@@ -566,7 +580,7 @@ def add_to_start_menu():
     if not sys.platform.startswith("win"):
         return
     try:
-        app = os.path.abspath(__file__)
+        app = APP_FILE
         link = os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", "MinKitchen.lnk")
         icons = os.path.join(os.environ["LOCALAPPDATA"], "Min App Icons")
         with open(os.path.join(HERE, "MinKitchen Icon.ico"), "rb") as f:
@@ -664,6 +678,9 @@ def kitchen_already_running():
 
 
 def main():
+    # Windows won't delete a folder that a running program was started in, and Chrome, started
+    # from here, would hold on to it too. So work from the home folder; every path is a full one.
+    os.chdir(os.path.expanduser("~"))
     ensure_data()
     threading.Thread(target=add_to_start_menu).start()
     try:

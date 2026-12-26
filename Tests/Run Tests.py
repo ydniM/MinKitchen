@@ -49,7 +49,7 @@ class Kitchen:
         self.start()
 
     def start(self):
-        self.server = subprocess.Popen([sys.executable, os.path.join(HERE, "Test Kitchen.py"), self.folder, str(self.port)])
+        self.server = subprocess.Popen([sys.executable, os.path.join(HERE, "Test Kitchen.py"), self.folder, str(self.port)], cwd=self.folder)
         for _ in range(100):
             try:
                 socket.create_connection(("127.0.0.1", self.port), 0.2).close()
@@ -214,6 +214,28 @@ def phone_always_installs_from_the_address_without_a_port(k):
         same(status, 200)
         assert 'rel="manifest"' in page, "installing from the code page makes a plain shortcut"
         server.shutdown()
+
+
+@test
+def folder_can_be_deleted_or_updated_after_closing(k):
+    if os.path.exists("/proc"):
+        assert os.readlink("/proc/%d/cwd" % k.server.pid) != k.folder, "the program sits in its own folder"
+    app = load_app(shutil.copy(APP, os.path.join(k.folder, "Copy.pyw")))
+    app.CLOSE_AFTER = 0
+    stopped = []
+    presence = app.Presence(lambda: stopped.append(True))
+    presence.joined("phone")
+    presence.dropped("phone")       # swiped away, so it never says goodbye
+    time.sleep(7)
+    same(stopped, [])               # it could just be locked
+    presence.joined("pc")
+    os.remove(app.APP_FILE)
+    time.sleep(4)
+    same(stopped, [])               # a window is still open
+    presence.closed("pc")
+    presence.dropped("pc")
+    time.sleep(7)
+    same(stopped, [True])
 
 
 @test
