@@ -2,7 +2,7 @@
 """
 MinKitchen - the whole app lives in this one file.
 
-Open it from the Start menu shortcut (made by Make Shortcut.bat), or double-click this file.
+Open it from the Start menu, or double-click this file (which also adds it to the Start menu).
 The app opens in its own Chrome window (or a normal browser tab if Chrome isn't installed),
 with a small server running quietly behind it. Opening it again while it's running just
 opens another app window. Your data is saved to kitchen_data.json next to this file. Your
@@ -537,6 +537,51 @@ def show_message(text):
         print(text)
 
 
+# Windows' own way to make a shortcut. The last line asks Windows to redraw its icons.
+SHORTCUT_SCRIPT = (
+    "$ErrorActionPreference = 'Stop'; "
+    "$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:MIN_LINK); "
+    "$link.TargetPath = $env:MIN_APP; "
+    "$link.WorkingDirectory = [System.IO.Path]::GetDirectoryName($env:MIN_APP); "
+    "$link.IconLocation = $env:MIN_ICON; "
+    "$link.Save(); "
+    "Start-Process ie4uinit.exe -ArgumentList '-show' -WindowStyle Hidden -ErrorAction SilentlyContinue")
+
+
+def add_to_start_menu():
+    """Adds MinKitchen to the Start menu. Does nothing if it's already there, unless the icon
+    changed or this folder moved."""
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        app = os.path.abspath(__file__)
+        link = os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", "MinKitchen.lnk")
+        icons = os.path.join(os.environ["LOCALAPPDATA"], "Min App Icons")
+        with open(os.path.join(HERE, "MinKitchen Icon.ico"), "rb") as f:
+            picture = f.read()
+        # Windows remembers an icon by its file name, so the shortcut uses a copy whose name
+        # changes with the picture. The folder counts too, so a move is noticed the same way.
+        code = hashlib.sha256(picture + os.path.normcase(app).encode()).hexdigest()[:8]
+        icon = os.path.join(icons, "MinKitchen %s.ico" % code)
+        if os.path.exists(link) and os.path.exists(icon):
+            return
+        os.makedirs(icons, exist_ok=True)
+        with open(icon, "wb") as f:
+            f.write(picture)
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-Command", SHORTCUT_SCRIPT], check=True, timeout=60,
+                           env=dict(os.environ, MIN_LINK=link, MIN_APP=app, MIN_ICON=icon),
+                           creationflags=0x08000000)   # no console window
+        except (OSError, subprocess.SubprocessError):
+            os.remove(icon)     # so it tries again next time
+            return
+        for name in os.listdir(icons):
+            if name.startswith("MinKitchen ") and name != os.path.basename(icon):
+                os.remove(os.path.join(icons, name))
+    except (OSError, KeyError):
+        pass     # MinKitchen works the same without it
+
+
 def find_chrome():
     """Chrome's location, or None. Checks where Windows records it, then the usual folders."""
     if sys.platform.startswith("win"):
@@ -608,6 +653,7 @@ def kitchen_already_running():
 
 def main():
     ensure_data()
+    threading.Thread(target=add_to_start_menu).start()
     try:
         Changes.version = version_of(read_raw() or b"")
     except DataFileError:

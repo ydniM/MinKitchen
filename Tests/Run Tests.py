@@ -613,14 +613,73 @@ def window_opens_where_it_was_left(k):
     same(page.evaluate(WINDOW_BOX), [580, 300, 1400, 800])
 
 
-@test
-def opens_the_installed_window_when_there_is_one(k):
+def load_app(path):
     import importlib.machinery
     import types
-    path = os.environ.get("MINKITCHEN_APP") or os.path.join(os.path.dirname(HERE), "MinKitchen.pyw")
     app = types.ModuleType("app")
     app.__file__ = path
     importlib.machinery.SourceFileLoader("app", path).exec_module(app)
+    return app
+
+
+APP = os.environ.get("MINKITCHEN_APP") or os.path.join(os.path.dirname(HERE), "MinKitchen.pyw")
+
+
+@test
+def adds_itself_to_the_start_menu(k):
+    # Pretends to be Windows, with a stand-in for the PowerShell command that makes the shortcut.
+    real, made, works = subprocess.run, [], [True]
+
+    def run(command, env, **options):
+        if not works[0]:
+            raise subprocess.CalledProcessError(1, command)
+        made.append((env["MIN_APP"], os.path.basename(env["MIN_ICON"])))
+        os.makedirs(os.path.dirname(env["MIN_LINK"]), exist_ok=True)
+        open(env["MIN_LINK"], "w").close()
+
+    def open_app_in(folder, icon=None):
+        os.makedirs(folder, exist_ok=True)
+        shutil.copy(APP, folder)
+        shutil.copy(os.path.join(os.path.dirname(HERE), "MinKitchen Icon.ico"), folder)
+        if icon:
+            with open(os.path.join(folder, "MinKitchen Icon.ico"), "wb") as f:
+                f.write(icon)
+        load_app(os.path.join(folder, "MinKitchen.pyw")).add_to_start_menu()
+
+    before, platform = dict(os.environ), sys.platform
+    here, moved, local = (os.path.join(k.folder, n) for n in ("Mindy's Apps", "Moved", "Local"))
+    icons = os.path.join(local, "Min App Icons")
+    try:
+        os.environ.update(APPDATA=os.path.join(k.folder, "Roaming"), LOCALAPPDATA=local)
+        sys.platform, subprocess.run = "win32", run
+        works[0] = False
+        open_app_in(here)
+        same(os.listdir(icons), [])         # it didn't work, so the next start tries again
+        works[0] = True
+        with open(os.path.join(icons, "MinKitchen 12345678.ico"), "w"), open(os.path.join(icons, "MinTorrent 1.ico"), "w"):
+            pass
+        open_app_in(here)
+        open_app_in(here)
+        same(len(made), 1)                  # only the first time
+        same(made[0][0], os.path.join(here, "MinKitchen.pyw"))
+        same(sorted(os.listdir(icons)), sorted([made[0][1], "MinTorrent 1.ico"]))
+        open_app_in(here, b"new picture")
+        same(len(made), 2)
+        open_app_in(moved, b"new picture")
+        same(made[2][0], os.path.join(moved, "MinKitchen.pyw"))
+        same(len({icon for _, icon in made}), 3)
+        shutil.rmtree(os.environ["APPDATA"])
+        open_app_in(moved, b"new picture")
+        same(len(made), 4)                  # the shortcut was deleted, so it comes back
+    finally:
+        sys.platform, subprocess.run = platform, real
+        os.environ.clear()
+        os.environ.update(before)
+
+
+@test
+def opens_the_installed_window_when_there_is_one(k):
+    app = load_app(APP)
     chrome, url = os.path.join(k.folder, "Chrome"), "http://localhost:8791"
     same(app.installed_app(url, chrome), None)
     os.makedirs(os.path.join(chrome, "Default"))
