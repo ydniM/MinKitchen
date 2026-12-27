@@ -242,7 +242,7 @@ main{max-width:1080px;margin:0 auto;padding:6px 16px 30px}
 .rd-steps{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}
 .rd-steps code{background:var(--tint);padding:2px 7px;border-radius:6px;font:700 1em 'Hanken Grotesk',sans-serif;word-break:break-all}
 #phoneUrl{white-space:nowrap}
-.rd-steps .timer{background:var(--tint);border-radius:5px;padding:1px 5px;font-weight:600;cursor:pointer}
+.rd-steps .timer{background:var(--tint);border-radius:5px;padding:1px 5px;font-weight:600;cursor:pointer;color:inherit;text-decoration:none}
 .rd-steps .timer:hover{background:var(--page)}
 .reqtext .alt{color:var(--muted)}
 .reqtext .alt-have{color:var(--ink)}

@@ -1101,7 +1101,7 @@ function openRecipe(id, servOverride){
     });
   });
   h+=nutPanelHTML(r);
-  if(r.instructions){ h+=`<div class="group-h">Instructions</div><div class="rd-steps">${parseTimers(esc(r.instructions))}</div>`; }
+  if(r.instructions){ h+=`<div class="group-h">Instructions</div><div class="rd-steps">${parseTimers(esc(r.instructions),r.name)}</div>`; }
   if(r.notes){ h+=`<div class="group-h">Notes</div><div class="rd-steps">${esc(r.notes)}</div>`; }
   const _srcs=recipeSources(r);
   if(_srcs.length){ h+=`<div class="group-h">Source${_srcs.length>1?"s":""}</div><div class="rd-steps">${_srcs.map(srcLinkHTML).join("<br>")}</div>`; }
@@ -1614,10 +1614,16 @@ const TIMER_RE=(function(){
     +"|(\\d+)\\s*"+m+and+"(\\d+)\\s*"+s+"\\b"                                      // 1 minute 30 seconds
     +"|("+n+")(?:\\s*(?:[\u2013-]|to)\\s*"+n+")?[\\s-]*("+h+"|"+m+"|"+s+")\\b","gi"); // 1 1/2 hours, 5 to 10 minutes (starts the shorter)
 })();
-function parseTimers(txt){
+/* On the phone a timer starts in Google's Clock app, which rings even when Android has closed MinKitchen.
+   The address is the Clock app's own (length in milliseconds). Anywhere else MinKitchen runs the timer itself. */
+const onAndroid=/Android/.test(navigator.userAgent);
+function clockLink(sec,name){ return "intent://com.google.android.deskclock/timer/create?length="+sec*1000+"&message="+encodeURIComponent(name||"MinKitchen").replace(/'/g,"%27")
+  +"#Intent;scheme=clock-app;package=com.google.android.deskclock;end"; }
+function parseTimers(txt,name){
   return txt.replace(TIMER_RE,function(all,h1,m1,m2,s2,n,unit){
     const each=unit?{h:3600,m:60,s:1}[unit[0].toLowerCase()]:0;
     const sec=Math.round(h1?h1*3600+m1*60 : m2?m2*60+s2*1 : readNum(plainFractions(n))*each);
+    if(onAndroid) return '<a class="timer" href="'+esc(clockLink(sec,name))+'" onclick="toast(\'Timer sent to your Clock app\')">'+all+'</a>';
     return '<span class="timer" role="button" tabindex="0" onclick="startTimer('+sec+',\''+all.replace(/\s+/g," ")+'\')">'+all+'</span>'; });
 }
 let TMR={end:0,remain:0,total:0,iv:null,label:"",paused:false,done:false};
