@@ -297,7 +297,7 @@ async function keyFromLink(){
 function start(){
   started=true;
   document.getElementById("cover").style.display="none";
-  initChrome(); render(); layers();
+  initChrome(); restorePlace(); layers();
   /* This window holds a lock while it's open. Changes left behind by a window that closed (or
      lost its internet) before they saved are picked up as soon as that window's lock is free. */
   if(navigator.locks){
@@ -434,7 +434,7 @@ async function refreshIfStale(){
   }catch(e){ if(!busy()) showTrouble(e.kind||"busy",false); }
   finally{ checking=false; }
 }
-document.addEventListener("visibilitychange",()=>{ if(document.hidden){ if(dirty) flush(); } else comeBack(); });
+document.addEventListener("visibilitychange",()=>{ if(document.hidden){ savePlace(); if(dirty) flush(); } else comeBack(); });
 window.addEventListener("focus",comeBack);
 window.addEventListener("online",comeBack);
 window.addEventListener("storage",e=>{ if(e.key==="minkitchen-saved") refreshIfStale(); });    // another window here saved
@@ -827,6 +827,34 @@ function initChrome(){
   $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>{ TAB=b.dataset.tab; render(); window.scrollTo(0,0); });
   $("#menuBtn").innerHTML=ICONS.menu;
 }
+/* ---- keeping your place ----
+   Android closes an app that's been in the background for a while, and MinKitchen also reloads
+   itself for a new version. Either way it opens again where you were: the tab, and for half a
+   day also the searches, filters, scrolling and open recipe. */
+const PLACE="minkitchen-place", PLACE_LASTS=12*3600000;
+/* A reload keeps this window's own storage. A phone can also start the app from scratch, which
+   doesn't. A new window on the PC still starts on Prepped. */
+const onPhone=()=>matchMedia("(pointer: coarse)").matches;
+function savePlace(){
+  if(!started) return;
+  const sheet=$("#sheet .sheet-scroll"), recipe=isOpen("#scrim")&&sheetRecipe?{...sheetRecipe,scroll:sheet.scrollTop}:null;
+  const text=JSON.stringify({at:Date.now(),tab:TAB,search,filters:FILT,scroll:window.scrollY,recipe});
+  try{ sessionStorage.setItem(PLACE,text); if(onPhone()) localStorage.setItem(PLACE,text); }catch(e){}
+}
+function restorePlace(){
+  let p=null; try{ p=JSON.parse(sessionStorage.getItem(PLACE)||(onPhone()?localStorage.getItem(PLACE):null)); }catch(e){}
+  if(p&&NAV.some(([t])=>t===p.tab)) TAB=p.tab;
+  if(!p||!(Date.now()-p.at<PLACE_LASTS)){ render(); return; }
+  Object.assign(search,p.search); Object.keys(FILT).forEach(t=>Object.assign(FILT[t],p.filters&&p.filters[t]));
+  render();
+  const recipe=p.recipe&&DB.recipes.some(r=>r.id===p.recipe.id); if(recipe) openRecipe(p.recipe.id,p.recipe.servings);
+  const sheet=$("#sheet .sheet-scroll"), scroll=()=>{ window.scrollTo(0,p.scroll); if(recipe) sheet.scrollTop=p.recipe.scroll; };
+  scroll();
+  /* The fonts can arrive after this and change every height, so it scrolls again, unless you've started to. */
+  let touched=false; ["pointerdown","wheel","keydown"].forEach(e=>window.addEventListener(e,()=>{ touched=true; },{once:true,passive:true}));
+  document.fonts.ready.then(()=>{ if(!touched) scroll(); });
+}
+window.addEventListener("pagehide",savePlace);
 let shownDay="";   // the day the freshness dates on screen were worked out for
 function render(){
   document.body.dataset.tab=TAB;
@@ -1056,7 +1084,7 @@ function openRecipe(id, servOverride){
       </div>
       <div class="btnrow"><button class="btn ghost" style="flex:1" onclick="openShoppingList('${r.id}')">Shopping list</button><button class="btn ghost" style="flex:1" onclick="shareRecipe('${r.id}')">Share</button></div>
       <div class="btnrow"><button class="btn danger" style="flex:1" onclick="del('recipes','${r.id}')">Delete recipe</button></div>`;
-  openSheet(h, null, {keepScroll: servOverride!=null});
+  openSheet(h, null, {keepScroll: servOverride!=null, recipe:{id:r.id,servings:servOverride}});
 }
 /* ---- Share: printable / PDF / copy-as-text ---- */
 function recipeText(r){
@@ -1475,10 +1503,11 @@ window.addEventListener("popstate",()=>{
 });
 let sheetGuard=null;
 let sheetSnap=null;
+let sheetRecipe=null;   // the recipe being read, if that's what is open
 function sheetState(){ return JSON.stringify([...$("#sheet").querySelectorAll("input,select,textarea")].map(e=>e.type==="checkbox"?e.checked:e.value)); }
 function openSheet(html,guard,opts){ opts=opts||{};
   const wasOpen=$("#scrim").classList.contains("show"), old=$("#sheet .sheet-scroll"), top=(opts.keepScroll&&wasOpen&&old)?old.scrollTop:0;
-  sheetGuard=guard||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show"); layers();
+  sheetGuard=guard||null; sheetRecipe=opts.recipe||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show"); layers();
   const h3=$("#sheet h3"); if(h3) $("#sheet").setAttribute("aria-label",h3.textContent);
   if(top) $("#sheet .sheet-scroll").scrollTop=top;
   sheetSnap=(guard&&!opts.alwaysAsk)?sheetState():null; }

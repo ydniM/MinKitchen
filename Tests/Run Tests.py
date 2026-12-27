@@ -577,6 +577,81 @@ def timers_read_the_whole_time(k):
 
 
 @test
+def comes_back_where_you_were(k):
+    k.edit(lambda d: d["recipes"][0].update(instructions="Stir well.\n" * 80))
+    k.edit(lambda d: d["inventory"].extend(github.inv("x%d" % n, "Rice %d" % n, 1, "lb") for n in range(40)))
+    leave = "Object.defineProperty(document,'hidden',{value:true,configurable:true}); document.dispatchEvent(new Event('visibilitychange'))"
+    where = "[TAB, search.inventory, FILT.inv.loc, Math.round(scrollY)]"
+    device = k.device(PHONE)
+    page = k.window(device)
+    page.click("[data-tab=inventory]")
+    page.evaluate("search.inventory='rice'; FILT.inv.loc='Pantry'; render(); scrollTo(0,700)")
+    want = page.evaluate(where)
+    same(want, ["inventory", "rice", "Pantry", 700])
+    page.evaluate(leave)
+    # Android closed it: the app comes back as a reload, or starts from scratch.
+    page.reload()
+    page.wait_for_selector("#nav button")
+    page.wait_for_timeout(300)
+    same(page.evaluate(where), want)
+    same(page.input_value("#invSearch"), "rice")
+    page.evaluate(leave)
+    page.close()
+    page = k.window(device)
+    page.wait_for_timeout(300)
+    same(page.evaluate(where), want)
+    # An open recipe, scaled and scrolled. Back still closes it.
+    page.click("[data-tab=recipes]")
+    page.evaluate("openRecipe('r1',6); $('.sheet-scroll').scrollTop=400")
+    for again in ("reload", "from scratch"):
+        page.evaluate(leave)
+        if again == "reload":
+            page.reload()
+            page.wait_for_selector("#nav button")
+        else:
+            page.close()
+            page = k.window(device)
+        page.wait_for_timeout(300)
+        same(page.evaluate("[TAB, isOpen('#scrim'), $('.stepper .val').textContent, Math.round($('.sheet-scroll').scrollTop)]"), ["recipes", True, "6", 400])
+    page.evaluate("history.back()")
+    page.wait_for_timeout(300)
+    same(page.evaluate("[TAB, anythingOpen(), !!history.state]"), ["recipes", False, False])
+    # A closed recipe stays closed, and so does one that was deleted elsewhere.
+    page.evaluate(leave)
+    page.reload()
+    page.wait_for_selector("#nav button")
+    same(page.evaluate("anythingOpen()"), False)
+    page.evaluate("openRecipe('r1')")
+    page.evaluate(leave)
+    page.evaluate("DB.recipes=DB.recipes.filter(r=>r.id!=='r1'); save()")
+    settle(page)
+    page.reload()
+    page.wait_for_selector("#nav button")
+    page.wait_for_timeout(200)
+    same(page.evaluate("[TAB, anythingOpen(), !!history.state]"), ["recipes", False, False])
+    # The next day only the tab is kept.
+    page.evaluate("search.recipes='stew'; render()")
+    page.close()
+    page = device.new_page()
+    page.add_init_script("{const p=JSON.parse(localStorage.getItem('minkitchen-place')); p.at-=13*3600000; localStorage.setItem('minkitchen-place',JSON.stringify(p));}")
+    page.goto(URL)
+    page.wait_for_selector("#nav button")
+    same(page.evaluate("[TAB, search.recipes]"), ["recipes", ""])
+
+
+@test
+def new_pc_window_starts_on_prepped(k):
+    device = k.device()
+    page = k.window(device)
+    page.click("[data-tab=restock]")
+    page.reload()
+    page.wait_for_selector("#nav button")
+    same(page.evaluate("TAB"), "restock")
+    page.close()
+    same(k.window(device).evaluate("TAB"), "prepped")
+
+
+@test
 def last_button_clears_the_timer(k):
     page = k.open(PHONE)
     page.evaluate("openRecipe('r1'); startTimer(600,'10 minutes'); $('.sheet-scroll').scrollTop=99999")

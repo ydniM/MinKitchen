@@ -14,5 +14,8 @@ Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, 
 - Unsaved changes also sit in localStorage (`minkitchen-waiting-<window>`) until GitHub has them. The next window picks up
   what a closed one left. A closing window hands its save to the service worker.
 - Right after a save GitHub can still answer with the version before it (`outdated`).
+- Android closes the app after a while in the background, and it reloads itself for new versions. `savePlace` keeps the tab, and for
+  12 hours the searches, filters, scrolling and open recipe (`minkitchen-place`): in sessionStorage for reloads, and on touch screens
+  also in localStorage, because the phone can start it from scratch. A new PC window starts on Prepped. Forms being filled in aren't kept.
 - Scrollbars are the browser's own, styled in CSS. Never script them.
 - Tests: `python "Tests/Run Tests.py"`. They use a stand-in for GitHub at the real addresses, with made-up food. Never test on the real kitchen. Add a check for every fix.
