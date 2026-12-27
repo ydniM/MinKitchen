@@ -830,7 +830,7 @@ function initChrome(){
 /* ---- keeping your place ----
    Android closes an app that's been in the background for a while, and MinKitchen also reloads
    itself for a new version. Either way it opens again where you were: the tab, and for half a
-   day also the searches, filters, scrolling and open recipe. */
+   day also the searches, filters, scrolling, timer, and open recipe or form with what was typed. */
 const PLACE="minkitchen-place", PLACE_LASTS=12*3600000;
 /* A reload keeps this window's own storage. A phone can also start the app from scratch, which
    doesn't. A new window on the PC still starts on Prepped. */
@@ -838,7 +838,9 @@ const onPhone=()=>matchMedia("(pointer: coarse)").matches;
 function savePlace(){
   if(!started) return;
   const sheet=$("#sheet .sheet-scroll"), recipe=isOpen("#scrim")&&sheetRecipe?{...sheetRecipe,scroll:sheet.scrollTop}:null;
-  const text=JSON.stringify({at:Date.now(),tab:TAB,search,filters:FILT,scroll:window.scrollY,recipe});
+  const form=isOpen("#scrim")&&sheetForm?{...sheetForm,scroll:sheet.scrollTop,...typedForm(sheetForm.kind)}:null;
+  const {iv,...timer}=TMR;
+  const text=JSON.stringify({at:Date.now(),tab:TAB,search,filters:FILT,scroll:window.scrollY,recipe,form,timer});
   try{ sessionStorage.setItem(PLACE,text); if(onPhone()) localStorage.setItem(PLACE,text); }catch(e){}
 }
 function restorePlace(){
@@ -848,13 +850,38 @@ function restorePlace(){
   Object.assign(search,p.search); Object.keys(FILT).forEach(t=>Object.assign(FILT[t],p.filters&&p.filters[t]));
   render();
   const recipe=p.recipe&&DB.recipes.some(r=>r.id===p.recipe.id); if(recipe) openRecipe(p.recipe.id,p.recipe.servings);
-  const sheet=$("#sheet .sheet-scroll"), scroll=()=>{ window.scrollTo(0,p.scroll); if(recipe) sheet.scrollTop=p.recipe.scroll; };
+  if(p.form) try{ reopenForm(p.form); }catch(e){ closeSheet(); }
+  if(p.timer&&p.timer.total) resumeTimer(p.timer);
+  const inSheet=recipe?p.recipe:p.form, sheet=$("#sheet .sheet-scroll"), scroll=()=>{ window.scrollTo(0,p.scroll); if(inSheet&&sheet) sheet.scrollTop=inSheet.scroll; };
   scroll();
   /* The fonts can arrive after this and change every height, so it scrolls again, unless you've started to. */
   let touched=false; ["pointerdown","wheel","keydown"].forEach(e=>window.addEventListener(e,()=>{ touched=true; },{once:true,passive:true}));
   document.fonts.ready.then(()=>{ if(!touched) scroll(); });
 }
 window.addEventListener("pagehide",savePlace);
+/* What's typed in the open form: every box in order, plus what the form keeps outside its boxes. */
+const formBoxes=()=>[...$("#sheet").querySelectorAll("input,select,textarea")];
+function typedForm(kind){
+  return {boxes:formBoxes().map(e=>({type:e.type,value:e.type==="checkbox"?e.checked:e.value,userset:e.dataset.userset})),
+    rows:document.querySelectorAll("#packList .packrow").length,
+    draft:kind==="cook"?cookDraft:kind==="recipe"?{...rDraft,sources:[...document.querySelectorAll("#srcList .src-in")].map(e=>e.value)}:null};
+}
+/* Opens the form as if it was just tapped, so leaving it still asks about changes, then fills it in.
+   If its item was deleted elsewhere meanwhile, it opens as a new one. */
+function reopenForm(f){
+  const known=kind=>DB[kind].some(x=>x.id===f.id)?f.id:null;
+  if(f.kind==="prep") editPrep(known("prepped"));
+  else if(f.kind==="inv"){ editInv(known("inventory"));
+    const list=$("#packList"); while(list.children.length>f.rows) list.lastElementChild.remove(); while(list.children.length<f.rows) addPackLine(); }
+  else if(f.kind==="recipe"){ editRecipe(known("recipes")); rDraft=f.draft;
+    const sheet=$("#sheet .sheet-scroll"); sheet.innerHTML=recipeForm(); enhanceSelects(sheet); }
+  else { cookDraft=f.draft; renderCook(); }
+  formBoxes().forEach((e,n)=>{ const was=f.boxes[n]; if(!was) return;
+    if(e.type==="checkbox"){ e.checked=was.value; return; }
+    if(e.type!==was.type&&e.matches(".altnum")) e.type=was.type;      // "2-3" needs a text box, "2" a number one
+    e.value=was.value; if(was.userset) e.dataset.userset=was.userset; if(e.__setLabel) e.__setLabel(); });
+  if(f.kind==="inv"){ updateConvHint(); amtHint(); }
+}
 let shownDay="";   // the day the freshness dates on screen were worked out for
 function render(){
   document.body.dataset.tab=TAB;
@@ -1178,7 +1205,7 @@ function renderCook(){
     <label class="ckline"><input type="checkbox" id="ck_add" ${d.addPrep?"checked":""} onchange="cookDraft.addPrep=this.checked"> <span>Log <b>${esc(d.name)}</b> as a prepped meal</span></label>
     <div class="grid2" style="margin-top:10px">${F("Servings made","ck_serv",d.servings,"number")}${Fsel("Location","ck_loc",LOCATIONS,d.location)}</div>
     <div class="btnrow"><button class="btn ghost" onclick="closeSheet()">Cancel</button><button class="btn primary" onclick="cookApply()">Done</button></div>`;
-  openSheet(h, ()=>cookApply(), {keepScroll:true, alwaysAsk:true});
+  openSheet(h, ()=>cookApply(), {keepScroll:true, alwaysAsk:true, form:{kind:"cook"}});
 }
 function cookKeepFields(){ const sv=document.getElementById("ck_serv"), lc=document.getElementById("ck_loc"); if(sv) cookDraft.servings=sv.value; if(lc) cookDraft.location=lc.value; }
 function cookPick(i,ai){ cookKeepFields(); cookDraft.rows[i].chosen=num(ai); renderCook(); }
@@ -1296,7 +1323,7 @@ function editPrep(id,pre){
     <div class="grid2">${F("Servings","p_serv",p.servings,"number")}${Fsel("Location","p_loc",LOCATIONS,p.location)}</div>
     <div class="grid2">${Fdate("Date made","p_made",p.dateMade)}${Fdate("Best by","p_best",p.bestBy)}</div>
     ${Ftext("Notes","p_notes",p.notes)}
-    ${saveRow(()=>savePrep(id))}`, ()=>savePrep(id));
+    ${saveRow(()=>savePrep(id))}`, ()=>savePrep(id), {form:{kind:"prep",id}});
 }
 /* Unit choices, keeping a unit that isn't on the list ("bottle") instead of dropping it. */
 function unitOptions(cur){ cur=cur||"";
@@ -1346,7 +1373,7 @@ function editInv(id,pre){
     <div class="grid2">${Fdate("Date bought","i_in",i.dateIn)}${Fdate("Best by","i_best",i.bestBy)}</div>
     ${convField}
     ${Ftext("Notes","i_notes",i.notes)}
-    ${saveRow(()=>saveInv(id))}`, ()=>saveInv(id));
+    ${saveRow(()=>saveInv(id))}`, ()=>saveInv(id), {form:{kind:"inv",id}});
   if(id){ ["i_cat","i_loc"].forEach(x=>{const s=document.getElementById(x); if(s)s.dataset.userset=1;}); }  // don't auto-change an existing item
   else onIngName(i.name);
   updateConvHint(); amtHint();
@@ -1381,7 +1408,7 @@ function editRecipe(id){
   rDraft={ id:id||null, name:r.name||"", category:r.category||"Main", servings:r.servings||"", instructions:r.instructions||"", notes:r.notes||"", sources: Array.isArray(r.sources)?r.sources.slice():(r.source?[r.source]:[]),
     sections: JSON.parse(JSON.stringify((r.sections&&r.sections.length)?r.sections:[blankSection()])) };
   rDraft.sections.forEach(s=>{ if(!s.items||!s.items.length) s.items=[blankItem()]; s.items.forEach(it=>{ if(!it.alts||!it.alts.length) it.alts=[{parts:[blankPart()]}]; it.alts.forEach(a=>{ if(!a.parts||!a.parts.length) a.parts=[blankPart()]; }); }); });
-  openSheet(recipeForm(), ()=>saveRecipe());
+  openSheet(recipeForm(), ()=>saveRecipe(), {form:{kind:"recipe",id}});
 }
 function recipeForm(){
   const invOpts=DB.inventory.slice().sort((a,b)=>norm(a.name)<norm(b.name)?-1:1).map(i=>`<option value="${esc(i.name)}">`).join("");
@@ -1503,15 +1530,15 @@ window.addEventListener("popstate",()=>{
 });
 let sheetGuard=null;
 let sheetSnap=null;
-let sheetRecipe=null;   // the recipe being read, if that's what is open
+let sheetRecipe=null, sheetForm=null;   // the recipe being read or the form being filled in, if that's what is open
 function sheetState(){ return JSON.stringify([...$("#sheet").querySelectorAll("input,select,textarea")].map(e=>e.type==="checkbox"?e.checked:e.value)); }
 function openSheet(html,guard,opts){ opts=opts||{};
   const wasOpen=$("#scrim").classList.contains("show"), old=$("#sheet .sheet-scroll"), top=(opts.keepScroll&&wasOpen&&old)?old.scrollTop:0;
-  sheetGuard=guard||null; sheetRecipe=opts.recipe||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show"); layers();
+  sheetGuard=guard||null; sheetRecipe=opts.recipe||null; sheetForm=opts.form||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show"); layers();
   const h3=$("#sheet h3"); if(h3) $("#sheet").setAttribute("aria-label",h3.textContent);
   if(top) $("#sheet .sheet-scroll").scrollTop=top;
   sheetSnap=(guard&&!opts.alwaysAsk)?sheetState():null; }
-function closeSheet(){ sheetGuard=null; sheetSnap=null; $("#scrim").classList.remove("show"); layers(); setTimeout(refreshIfStale,0); }
+function closeSheet(){ sheetGuard=null; sheetSnap=null; $("#scrim").classList.remove("show"); layers(); savePlace(); setTimeout(refreshIfStale,0); }
 function leaveSheet(){ if(sheetGuard && (sheetSnap===null || sheetState()!==sheetSnap)) askSave(); else closeSheet(); }
 function confirmDialog(msg,yesLabel,onYes){
   const box=$("#confirmBox");
@@ -1605,6 +1632,12 @@ function startTimer(sec,label){ if(!sec||sec<=0) return; clearInterval(TMR.iv);
   TMR={total:sec, end:Date.now()+sec*1000, remain:sec, label:label||"Timer", paused:false, done:false, iv:null};
   TMR.iv=setInterval(tick,250); acquireWake(); renderTimer(); srAnnounce((label||"Timer")+" started, "+fmtClock(sec));
 }
+/* Picks up a timer that was going when the phone closed the app. One that ran out meanwhile says so. */
+function resumeTimer(t){ clearInterval(TMR.iv);
+  TMR={...t,iv:null,done:t.done||(!t.paused&&t.end<=Date.now())};
+  if(!TMR.done){ TMR.iv=setInterval(tick,250); window.addEventListener("pointerdown",primeAudio,{once:true}); if(!TMR.paused) acquireWake(); }
+  renderTimer();
+}
 function tick(){ if(!TMR.total||TMR.paused) return;
   const left=(TMR.end-Date.now())/1000;                    // always from the real clock -> immune to background throttling
   TMR.remain=Math.max(0,Math.round(left));
@@ -1616,7 +1649,7 @@ function pauseTimer(){ if(TMR.done) return;
   else { TMR.remain=Math.max(0,Math.round((TMR.end-Date.now())/1000)); TMR.paused=true; releaseWake(); }
   renderTimer();
 }
-function stopTimer(){ clearInterval(TMR.iv); releaseWake(); TMR={end:0,remain:0,total:0,iv:null,label:"",paused:false,done:false}; renderTimer(); }
+function stopTimer(){ clearInterval(TMR.iv); releaseWake(); TMR={end:0,remain:0,total:0,iv:null,label:"",paused:false,done:false}; renderTimer(); savePlace(); }
 function renderTimer(){ const b=$("#timerBar"); if(!b) return;
   document.body.classList.toggle("timer-on", !!TMR.total);
   if(!TMR.total){ b.className=""; b.innerHTML=""; b.removeAttribute("role"); b.removeAttribute("aria-label"); return; }

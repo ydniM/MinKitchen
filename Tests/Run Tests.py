@@ -639,6 +639,122 @@ def comes_back_where_you_were(k):
     same(page.evaluate("[TAB, search.recipes]"), ["recipes", ""])
 
 
+LEAVE = "Object.defineProperty(document,'hidden',{value:true,configurable:true}); document.dispatchEvent(new Event('visibilitychange'))"
+
+
+def start_over(k, device, page, wait=0):
+    """Android closes the app in the background, and it starts from scratch."""
+    page.evaluate(LEAVE)
+    page.close()
+    time.sleep(wait)
+    page = k.window(device)
+    page.wait_for_timeout(200)
+    return page
+
+
+@test
+def half_filled_forms_come_back(k):
+    device = k.device(PHONE)
+    page = k.window(device)
+    boxes = "sheetState()"
+    # A new item, with a second size, a picked category and a date.
+    page.click("[data-tab=inventory]")
+    page.click("#fab")
+    page.fill("#i_name", "Oat milk")
+    page.evaluate("addPackLine(); $('#i_cat').value='Beverage'; $('#i_cat').dispatchEvent(new Event('change')); $('#i_best').value='2030-05-06'; $('#i_unit').value='cup'")
+    page.fill("#i_amt0", "2")
+    page.fill(".packrow:nth-child(2) .pk-size", "3")
+    page.fill("#i_notes", "From the market")
+    want = page.evaluate(boxes)
+    page = start_over(k, device, page)
+    same(page.evaluate(boxes), want)
+    same(page.inner_text("#i_cat_btn"), "Beverage")
+    assert "2030" in page.inner_text("#i_best_btn")
+    assert "5 cup total" in page.inner_text("#i_amthint")
+    page.fill("#i_name", "Oat milk eggs")                   # a category picked by hand isn't guessed over
+    same(page.input_value("#i_cat"), "Beverage")
+    page.evaluate("history.back()")
+    page.wait_for_selector("#cfsave")                       # leaving still asks
+    page.click("#cfsave")
+    settle(page)
+    got = k.saved()["inventory"][-1]
+    same((got["name"], got["qty"], got["packs"], got["notes"]), ("Oat milk eggs", 5, [{"size": 2, "count": 1}, {"size": 3, "count": 1}], "From the market"))
+    # Saved, so it doesn't come back, even if the app is closed without warning.
+    page.close()
+    page = k.window(device)
+    same(page.evaluate("anythingOpen()"), False)
+    # A meal being edited.
+    page.evaluate("editPrep('p1')")
+    page.fill("#p_notes", "Extra mild")
+    page = start_over(k, device, page)
+    page.click("#sheet .btn.primary")
+    settle(page)
+    same((k.item("prepped", "p1")["notes"], len(k.saved()["prepped"])), ("Extra mild", 2))
+    # A recipe, with an added section, a substitute, a range and a second source.
+    page.evaluate("editRecipe('r1'); addSection(); addAlt(0,1); addSrc()")
+    page.fill("#pn_0_0_0_0", "2")
+    page.fill("#pn_1_0_0_0", "4")
+    page.fill(".sec:nth-child(2) .altname", "Yogurt")
+    page.locator(".sec").nth(1).locator(".sectitle").fill("Topping")
+    page.locator(".src-in").nth(1).fill("Grandma")
+    page.fill("#r_instr", "Rinse.\nBoil.")
+    page.evaluate("rDraft.sections[0].items[0].optional=true; secRerender()")
+    want = page.evaluate("[sheetState(), JSON.stringify(rDraft.sections)]")
+    page = start_over(k, device, page)
+    page = start_over(k, device, page)                      # twice in a row
+    same(page.evaluate("[sheetState(), JSON.stringify(rDraft.sections)]"), want)
+    page.click("#sheet .btn.primary >> text=Save")
+    settle(page)
+    got = k.item("recipes", "r1")
+    same((got["instructions"], got["sources"], got["sections"][1]["title"], got["sections"][1]["items"][0]["alts"][0]["parts"][0]["name"], got["sections"][0]["items"][0]["optional"], len(k.saved()["recipes"])),
+         ("Rinse.\nBoil.", ["https://example.com/cumin-rice", "Grandma"], "Topping", "Yogurt", True, 4))
+    # "I made this".
+    page.evaluate("openCook('r3'); cookAdj(0,0,1)")
+    page.fill("#ck_serv", "7")
+    want = page.evaluate(boxes)
+    page = start_over(k, device, page)
+    same(page.evaluate(boxes), want)
+    page.click("text=Done")
+    settle(page)
+    same((k.saved()["prepped"][-1]["name"], k.saved()["prepped"][-1]["servings"], k.item("inventory", "i7")["qty"]), ("Chickpea stew", 7, 0))
+    # Its item was deleted while the app was closed.
+    page.evaluate("editPrep('p2')")
+    page.fill("#p_name", "Kept soup")
+    page.evaluate(LEAVE)
+    page.evaluate("DB.prepped=DB.prepped.filter(x=>x.id!=='p2'); save()")
+    settle(page)
+    page.close()
+    page = k.window(device)
+    page.click("#sheet .btn.primary")
+    settle(page)
+    assert "Kept soup" in [x["name"] for x in k.saved()["prepped"]]
+
+
+@test
+def timers_come_back(k):
+    device = k.device(PHONE)
+    page = k.window(device)
+    page.evaluate("startTimer(600,'10 minutes')")
+    page = start_over(k, device, page, 2)
+    assert 590 <= page.evaluate("TMR.remain") <= 598, page.evaluate("TMR.remain")      # it kept counting
+    assert "10 minutes" in page.inner_text("#timerBar.show") and page.evaluate("!!TMR.iv")
+    page.click("#tpause")
+    left = page.evaluate("TMR.remain")
+    page = start_over(k, device, page, 2)
+    same(page.evaluate("[TMR.remain, TMR.paused]"), [left, True])
+    same(page.inner_text("#tpause"), "Resume")
+    page.click("#tpause")
+    page.wait_for_timeout(1300)
+    assert page.evaluate("TMR.remain") < left
+    page.click("#tstop")
+    page.close()                                            # stopped, so it doesn't come back
+    page = k.window(device)
+    same(page.locator("#timerBar.show").count(), 0)
+    page.evaluate("startTimer(2,'2 seconds')")
+    page = start_over(k, device, page, 2)
+    assert "Time’s up!" in page.inner_text("#timerBar.done")
+
+
 @test
 def new_pc_window_starts_on_prepped(k):
     device = k.device()
