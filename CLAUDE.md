@@ -14,9 +14,10 @@ Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, 
 - Unsaved changes also sit in localStorage (`minkitchen-waiting-<window>`) until GitHub has them. The next window picks up
   what a closed one left. A closing window hands its save to the service worker.
 - Right after a save GitHub can still answer with the version before it (`outdated`).
-- Android closes the app after a while in the background, and it reloads itself for new versions. `savePlace` keeps the tab, and for
-  12 hours the searches, filters, scrolling, timer, and open recipe or half-filled form (`minkitchen-place`): in sessionStorage for reloads, and on touch screens
-  also in localStorage, because the phone can start it from scratch. A new PC window starts on Prepped.
+- Android closes the app after a while in the background, and it reloads itself for new versions. `savePlace` keeps the tab,
+  searches, filters, scrolling, timer, and open recipe or half-filled form (`minkitchen-place`), but only while the app is open: after a full close it starts on
+  Prepped (Mindy's rule, 2026-12-27). It's in sessionStorage for reloads, and in localStorage because Android can wipe the first. The localStorage copy only counts
+  if its id is also in `history.state`, which comes back with a window Android closed and not after a full close (not confirmed on the Pixel yet). So every history step must carry `place`.
   A form is reopened the normal way and its boxes filled in order (`reopenForm`), so a new form needs a `form` in its `openSheet` call and a line there.
 - Timers in a recipe's instructions are only for the PC. On Android the times are plain text, because a web app can't ring once Android
   closes it, and Google's Clock app can't be handed one: Chrome can't send SET_TIMER, and Clock refuses its own `clock-app://` address

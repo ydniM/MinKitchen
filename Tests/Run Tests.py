@@ -55,7 +55,7 @@ class Kitchen:
         self.contexts.append(context)
         context.set_default_timeout(5000)
         if key:
-            context.add_init_script("if(!localStorage.getItem('minkitchen-key')) localStorage.setItem('minkitchen-key','%s')" % key)
+            context.add_init_script("if(location.protocol!=='about:' && !localStorage.getItem('minkitchen-key')) localStorage.setItem('minkitchen-key','%s')" % key)
         return context
 
     def window(self, device, wait="#nav button", url=URL):
@@ -584,7 +584,7 @@ def no_timers_on_the_phone(k):
     assert "Simmer for 1 1/2 hours." in page.inner_text("#sheet")
     same(page.locator("#sheet .timer, #sheet .rd-steps [onclick]").count(), 0)
     page.evaluate("closeSheet(); startTimer(600,'10 minutes')")         # one left from before they were taken out
-    page = start_over(k, device, page)
+    page = start_over(page)
     same(page.locator("#timerBar.show").count(), 0)
 
 
@@ -607,27 +607,24 @@ def comes_back_where_you_were(k):
     page.wait_for_timeout(300)
     same(page.evaluate(where), want)
     same(page.input_value("#invSearch"), "rice")
-    page.evaluate(leave)
-    page.close()
-    page = k.window(device)
+    page = start_over(page)
     page.wait_for_timeout(300)
     same(page.evaluate(where), want)
     # An open recipe, scaled and scrolled. Back still closes it.
     page.click("[data-tab=recipes]")
     page.evaluate("openRecipe('r1',6); $('.sheet-scroll').scrollTop=400")
     for again in ("reload", "from scratch"):
-        page.evaluate(leave)
         if again == "reload":
+            page.evaluate(leave)
             page.reload()
             page.wait_for_selector("#nav button")
         else:
-            page.close()
-            page = k.window(device)
+            start_over(page)
         page.wait_for_timeout(300)
         same(page.evaluate("[TAB, isOpen('#scrim'), $('.stepper .val').textContent, Math.round($('.sheet-scroll').scrollTop)]"), ["recipes", True, "6", 400])
     page.evaluate("history.back()")
     page.wait_for_timeout(300)
-    same(page.evaluate("[TAB, anythingOpen(), !!history.state]"), ["recipes", False, False])
+    same(page.evaluate("[TAB, anythingOpen(), !!history.state.layer]"), ["recipes", False, False])
     # A closed recipe stays closed, and so does one that was deleted elsewhere.
     page.evaluate(leave)
     page.reload()
@@ -640,26 +637,23 @@ def comes_back_where_you_were(k):
     page.reload()
     page.wait_for_selector("#nav button")
     page.wait_for_timeout(200)
-    same(page.evaluate("[TAB, anythingOpen(), !!history.state]"), ["recipes", False, False])
-    # The next day only the tab is kept.
-    page.evaluate("search.recipes='stew'; render()")
-    page.close()
-    page = device.new_page()
-    page.add_init_script("{const p=JSON.parse(localStorage.getItem('minkitchen-place')); p.at-=13*3600000; localStorage.setItem('minkitchen-place',JSON.stringify(p));}")
-    page.goto(URL)
-    page.wait_for_selector("#nav button")
-    same(page.evaluate("[TAB, search.recipes]"), ["recipes", ""])
+    same(page.evaluate("[TAB, anythingOpen(), !!history.state.layer]"), ["recipes", False, False])
 
 
 LEAVE = "Object.defineProperty(document,'hidden',{value:true,configurable:true}); document.dispatchEvent(new Event('visibilitychange'))"
 
 
-def start_over(k, device, page, wait=0):
-    """Android closes the app in the background, and it starts from scratch."""
-    page.evaluate(LEAVE)
-    page.close()
+def start_over(page, wait=0, warned=True):
+    """Android closes the app in the background and wipes its session storage. It's still among the open apps, so its history comes back."""
+    if warned:
+        page.evaluate(LEAVE)
+    else:
+        page.evaluate("window.removeEventListener('pagehide',savePlace)")
+    page.add_init_script("if(location.protocol!=='about:') sessionStorage.removeItem('minkitchen-place')")
+    page.goto("about:blank")
     time.sleep(wait)
-    page = k.window(device)
+    page.go_back()
+    page.wait_for_selector("#nav button")
     page.wait_for_timeout(200)
     return page
 
@@ -678,7 +672,7 @@ def half_filled_forms_come_back(k):
     page.fill(".packrow:nth-child(2) .pk-size", "3")
     page.fill("#i_notes", "From the market")
     want = page.evaluate(boxes)
-    page = start_over(k, device, page)
+    page = start_over(page)
     same(page.evaluate(boxes), want)
     same(page.inner_text("#i_cat_btn"), "Beverage")
     assert "2030" in page.inner_text("#i_best_btn")
@@ -692,13 +686,12 @@ def half_filled_forms_come_back(k):
     got = k.saved()["inventory"][-1]
     same((got["name"], got["qty"], got["packs"], got["notes"]), ("Oat milk eggs", 5, [{"size": 2, "count": 1}, {"size": 3, "count": 1}], "From the market"))
     # Saved, so it doesn't come back, even if the app is closed without warning.
-    page.close()
-    page = k.window(device)
+    start_over(page, warned=False)
     same(page.evaluate("anythingOpen()"), False)
     # A meal being edited.
     page.evaluate("editPrep('p1')")
     page.fill("#p_notes", "Extra mild")
-    page = start_over(k, device, page)
+    page = start_over(page)
     page.click("#sheet .btn.primary")
     settle(page)
     same((k.item("prepped", "p1")["notes"], len(k.saved()["prepped"])), ("Extra mild", 2))
@@ -712,8 +705,8 @@ def half_filled_forms_come_back(k):
     page.fill("#r_instr", "Rinse.\nBoil.")
     page.evaluate("rDraft.sections[0].items[0].optional=true; secRerender()")
     want = page.evaluate("[sheetState(), JSON.stringify(rDraft.sections)]")
-    page = start_over(k, device, page)
-    page = start_over(k, device, page)                      # twice in a row
+    page = start_over(page)
+    page = start_over(page)                      # twice in a row
     same(page.evaluate("[sheetState(), JSON.stringify(rDraft.sections)]"), want)
     page.click("#sheet .btn.primary >> text=Save")
     settle(page)
@@ -724,7 +717,7 @@ def half_filled_forms_come_back(k):
     page.evaluate("openCook('r3'); cookAdj(0,0,1)")
     page.fill("#ck_serv", "7")
     want = page.evaluate(boxes)
-    page = start_over(k, device, page)
+    page = start_over(page)
     same(page.evaluate(boxes), want)
     page.click("text=Done")
     settle(page)
@@ -735,8 +728,7 @@ def half_filled_forms_come_back(k):
     page.evaluate(LEAVE)
     page.evaluate("DB.prepped=DB.prepped.filter(x=>x.id!=='p2'); save()")
     settle(page)
-    page.close()
-    page = k.window(device)
+    start_over(page)
     page.click("#sheet .btn.primary")
     settle(page)
     assert "Kept soup" in [x["name"] for x in k.saved()["prepped"]]
@@ -747,36 +739,47 @@ def timers_come_back(k):
     device = k.device(PHONE)
     page = k.window(device)
     page.evaluate("startTimer(600,'10 minutes')")
-    page = start_over(k, device, page, 2)
+    page = start_over(page, 2)
     assert 590 <= page.evaluate("TMR.remain") <= 598, page.evaluate("TMR.remain")      # it kept counting
     assert "10 minutes" in page.inner_text("#timerBar.show") and page.evaluate("!!TMR.iv")
     page.click("#tpause")
     left = page.evaluate("TMR.remain")
-    page = start_over(k, device, page, 2)
+    page = start_over(page, 2)
     same(page.evaluate("[TMR.remain, TMR.paused]"), [left, True])
     same(page.inner_text("#tpause"), "Resume")
     page.click("#tpause")
     page.wait_for_timeout(1300)
     assert page.evaluate("TMR.remain") < left
     page.click("#tstop")
-    page.close()                                            # stopped, so it doesn't come back
-    page = k.window(device)
+    start_over(page, warned=False)                          # stopped, so it doesn't come back
     same(page.locator("#timerBar.show").count(), 0)
     page.evaluate("startTimer(2,'2 seconds')")
-    page = start_over(k, device, page, 2)
+    page = start_over(page, 2)
     assert "Time’s up!" in page.inner_text("#timerBar.done")
 
 
 @test
-def new_pc_window_starts_on_prepped(k):
-    device = k.device()
-    page = k.window(device)
-    page.click("[data-tab=restock]")
-    page.reload()
-    page.wait_for_selector("#nav button")
-    same(page.evaluate("TAB"), "restock")
-    page.close()
-    same(k.window(device).evaluate("TAB"), "prepped")
+def closing_the_app_starts_on_prepped(k):
+    fresh = "[TAB, search.recipes, anythingOpen(), scrollY, !!TMR.total]"
+    for size in (PC, PHONE):
+        device = k.device(size)
+        page = k.window(device)
+        page.click("[data-tab=recipes]")
+        page.evaluate("search.recipes='stew'; render(); startTimer(600,'10 minutes'); editPrep('p1')")
+        page.fill("#p_notes", "Half typed")
+        page.evaluate(LEAVE)
+        page.close()
+        page = k.window(device)
+        same(page.evaluate(fresh), ["prepped", "", False, 0, False])
+        start_over(page)                                    # and nothing old turns up later
+        same(page.evaluate(fresh), ["prepped", "", False, 0, False])
+        # A copy saved before the app had ids counts as closed too.
+        page.close()
+        page = device.new_page()
+        page.add_init_script("localStorage.setItem('minkitchen-place',JSON.stringify({at:Date.now(),tab:'restock'}))")
+        page.goto(URL)
+        page.wait_for_selector("#nav button")
+        same(page.evaluate("TAB"), "prepped")
 
 
 @test
@@ -826,19 +829,19 @@ def back_closes_what_is_open(k):
     same(page.input_value("#p_name"), "Changed")
     page.click("text=Save >> visible=true")
     page.wait_for_timeout(300)
-    same(page.evaluate("[anythingOpen(), !!history.state]"), [False, False])
+    same(page.evaluate("[anythingOpen(), !!history.state.layer]"), [False, False])
     page.evaluate("openRecipe('r1')")
     page.evaluate("editRecipe('r1')")
     page.evaluate("history.back()")
     page.wait_for_timeout(300)
-    same(page.evaluate("[anythingOpen(), !!history.state, location.href===%s]" % json.dumps(k.url)), [False, False, True])
+    same(page.evaluate("[anythingOpen(), !!history.state.layer, location.href===%s]" % json.dumps(k.url)), [False, False, True])
     page.click("#menuBtn")
     page.evaluate("history.back()")
     page.wait_for_timeout(200)
     same(page.locator("#menu.show").count(), 0)
     page.evaluate("openRecipe('r1'); closeSheet(); openRecipe('r2')")          # closed and opened at once
     page.wait_for_timeout(300)
-    same(page.evaluate("[anythingOpen(), !!history.state]"), [True, True])
+    same(page.evaluate("[anythingOpen(), !!history.state.layer]"), [True, True])
 
 
 @test

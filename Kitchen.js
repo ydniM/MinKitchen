@@ -829,24 +829,28 @@ function initChrome(){
 }
 /* ---- keeping your place ----
    Android closes an app that's been in the background for a while, and MinKitchen also reloads
-   itself for a new version. Either way it opens again where you were: the tab, and for half a
-   day also the searches, filters, scrolling, timer, and open recipe or form with what was typed. */
-const PLACE="minkitchen-place", PLACE_LASTS=12*3600000;
-/* A reload keeps this window's own storage. A phone can also start the app from scratch, which
-   doesn't. A new window on the PC still starts on Prepped. */
-const onPhone=()=>matchMedia("(pointer: coarse)").matches;
+   itself for a new version. Either way it opens again where you were: the tab, searches, filters,
+   scrolling, timer, and open recipe or form with what was typed. Closing the app fully ends that,
+   and it opens on Prepped.
+   A reload keeps the window's own storage, but Android can wipe that. So there's a second copy that
+   isn't wiped, marked with this window's id. The id is also in the window's history, which comes
+   back with a window Android closed, and is gone once you close the app yourself. */
+const PLACE="minkitchen-place", CAME_BACK=(history.state||{}).place, PLACE_ID=CAME_BACK||WIN_ID;
 function savePlace(){
   if(!started) return;
   const sheet=$("#sheet .sheet-scroll"), recipe=isOpen("#scrim")&&sheetRecipe?{...sheetRecipe,scroll:sheet.scrollTop}:null;
   const form=isOpen("#scrim")&&sheetForm?{...sheetForm,scroll:sheet.scrollTop,...typedForm(sheetForm.kind)}:null;
   const {iv,...timer}=TMR;
-  const text=JSON.stringify({at:Date.now(),tab:TAB,search,filters:FILT,scroll:window.scrollY,recipe,form,timer});
-  try{ sessionStorage.setItem(PLACE,text); if(onPhone()) localStorage.setItem(PLACE,text); }catch(e){}
+  const text=JSON.stringify({id:PLACE_ID,tab:TAB,search,filters:FILT,scroll:window.scrollY,recipe,form,timer});
+  try{ sessionStorage.setItem(PLACE,text); localStorage.setItem(PLACE,text); }catch(e){}
 }
 function restorePlace(){
-  let p=null; try{ p=JSON.parse(sessionStorage.getItem(PLACE)||(onPhone()?localStorage.getItem(PLACE):null)); }catch(e){}
-  if(p&&NAV.some(([t])=>t===p.tab)) TAB=p.tab;
-  if(!p||!(Date.now()-p.at<PLACE_LASTS)){ render(); return; }
+  history.replaceState({...history.state,place:PLACE_ID},"");
+  let p=null;
+  try{ p=JSON.parse(sessionStorage.getItem(PLACE));
+    if(!p){ p=JSON.parse(localStorage.getItem(PLACE)); if(!CAME_BACK||p.id!==CAME_BACK) p=null; } }catch(e){ p=null; }
+  if(!p){ render(); return; }
+  if(NAV.some(([t])=>t===p.tab)) TAB=p.tab;
   Object.assign(search,p.search); Object.keys(FILT).forEach(t=>Object.assign(FILT[t],p.filters&&p.filters[t]));
   render();
   const recipe=p.recipe&&DB.recipes.some(r=>r.id===p.recipe.id); if(recipe) openRecipe(p.recipe.id,p.recipe.servings);
@@ -1517,7 +1521,7 @@ function layers(){
   const box=isOpen("#confirm")?$("#confirmBox"):isOpen("#scrim")?$("#sheet"):null;
   if(box){ if(!box.contains(document.activeElement)) box.focus({preventScroll:true}); }
   else if(cameFrom){ if(cameFrom.isConnected) cameFrom.focus({preventScroll:true}); cameFrom=null; }
-  if(any&&!inStep()) history.pushState({layer:1},"");
+  if(any&&!inStep()) history.pushState({layer:1,place:PLACE_ID},"");
   else if(!any) setTimeout(()=>{ if(!ownBack&&inStep()&&!anythingOpen()&&!isOpen("#menu")){ ownBack=true; history.back(); } },0);
 }
 window.addEventListener("popstate",()=>{
