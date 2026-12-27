@@ -18,8 +18,8 @@ Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, 
   12 hours the searches, filters, scrolling, timer, and open recipe or half-filled form (`minkitchen-place`): in sessionStorage for reloads, and on touch screens
   also in localStorage, because the phone can start it from scratch. A new PC window starts on Prepped.
   A form is reopened the normal way and its boxes filled in order (`reopenForm`), so a new form needs a `form` in its `openSheet` call and a line there.
-- Timers in a recipe's instructions: on Android they're links that start a timer in Google's Clock app (`clockLink`), because a web app can't ring
-  once Android closes it. Chrome only opens apps that allow it: the normal SET_TIMER action doesn't, but the Clock app's own `clock-app://` address does.
-  It's undocumented, so an update to the Clock app could break it. On the PC MinKitchen runs the timer itself.
+- Timers in a recipe's instructions are only for the PC. On Android the times are plain text, because a web app can't ring once Android
+  closes it, and Google's Clock app can't be handed one: Chrome can't send SET_TIMER, and Clock refuses its own `clock-app://` address
+  from a web page ("can't verify the app sending this request", tried on the Pixel 2026-12-27). Don't try again.
 - Scrollbars are the browser's own, styled in CSS. Never script them.
 - Tests: `python "Tests/Run Tests.py"`. They use a stand-in for GitHub at the real addresses, with made-up food. Never test on the real kitchen. Add a check for every fix.

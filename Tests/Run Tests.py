@@ -577,19 +577,15 @@ def timers_read_the_whole_time(k):
 
 
 @test
-def phone_timers_start_in_the_clock_app(k):
-    k.edit(lambda d: d["recipes"][0].update(name="Mom's rice & \"peas\" #1"))
-    page = k.open(PHONE, user_agent="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36")
-    page.evaluate("openRecipe('r1'); document.addEventListener('click',e=>{ const a=e.target.closest('a.timer'); if(a){ window.opened=a.href; e.preventDefault(); } })")
-    same(page.locator(".rd-steps .timer").all_inner_texts(), ["1 1/2 hours", "5 to 10 minutes", "30-45 seconds"])
-    page.locator(".timer").nth(1).click()
-    same(page.evaluate("opened"), "intent://com.google.android.deskclock/timer/create?length=300000&message=Mom%27s%20rice%20%26%20%22peas%22%20%231#Intent;scheme=clock-app;package=com.google.android.deskclock;end")
-    same(page.inner_text("#toast"), "Timer sent to your Clock app")
+def no_timers_on_the_phone(k):
+    device = k.device(PHONE, user_agent="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36")
+    page = k.window(device)
+    page.evaluate("openRecipe('r1')")
+    assert "Simmer for 1 1/2 hours." in page.inner_text("#sheet")
+    same(page.locator("#sheet .timer, #sheet .rd-steps [onclick]").count(), 0)
+    page.evaluate("closeSheet(); startTimer(600,'10 minutes')")         # one left from before they were taken out
+    page = start_over(k, device, page)
     same(page.locator("#timerBar.show").count(), 0)
-    looks = "['color','backgroundColor','textDecorationLine','fontWeight'].map(p=>getComputedStyle($('.timer'))[p])"
-    pc = k.open()
-    pc.evaluate("openRecipe('r1')")
-    same(page.evaluate(looks), pc.evaluate(looks))
 
 
 @test
