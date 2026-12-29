@@ -1,22 +1,17 @@
-@font-face{font-family:'Vollkorn';font-weight:400 900;font-display:swap;src:url(Vollkorn.woff2) format('woff2')}
+@font-face{font-family:'Sansita';font-weight:700;font-display:swap;src:url(Sansita.woff2) format('woff2')}
 @font-face{font-family:'Hanken Grotesk';font-weight:100 900;font-display:swap;src:url('Hanken Grotesk.woff2') format('woff2')}
-/* Every tab starts lavender at the top and blends (through --mid) into its own second color
-   (--tab), which its bars and its phone button share. Panels are white, text is black, and lime
-   is only for the main button. A black outline with a hard shadow means "you can press this",
-   so nothing else gets one. */
+/* Every page fades from pale pink (--page) to pale blue (--end). One dark blue (--ink) draws all text, icons, and
+   lines. Lids and book spines take turns in four colors (.lid0 to .lid3), and red is only for expired and missing. */
 :root{
-  --page:#e3c2f7; --tint:#f3e5fc; --plum:#6b2c93;
-  --lime:#cdf564; --lime-hover:#b9e63f; --warn:#ffdcc8; --bad:#a8174a;
-  --ink:#1c1a1f; --muted:#5e5a63; --line:#e4e1e6; --field:#8b8590; --card:#fff; --soft:#f3f1f4;
-  --serif:'Vollkorn',Georgia,'Times New Roman',serif;
+  --page:#fbe9ee; --mid:#fdfaf9; --end:#e9f0fb; --tint:#f6f3f8; --soft:#f5f3f8; --sel:#fbdfe6;
+  --lid:#f5b1bf; --lid-hover:#ef9fb0; --filling:#fbdfe4; --glass:#fdfdff; --cover:#fff; --shelf:#d9d3e4;
+  --ink:#3b3960; --muted:#64628a; --line:#ebe8f1; --field:#8b89a8; --card:#fff; --warn:#fdeedd; --bad:#b3264a;
+  --display:'Sansita','Hanken Grotesk',sans-serif;
   --edge:1.5px solid var(--ink);
+  --fade:linear-gradient(var(--page) 80px,var(--mid) 58%,var(--end));
 }
-body{--mid:#ffcbe2; --tab:#ffd6b3; --cover:#ffe6f1}
-body[data-tab=inventory]{--mid:#c6cffc; --tab:#aee3ea}
-body[data-tab=recipes]{--mid:#f2c7ec; --tab:#ffcbe2}
-body[data-tab=restock]{--tab:#ffedb3}
 /* A fixed layer, because phones redraw a fixed background-attachment badly while scrolling. */
-body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(var(--page) 90px,var(--mid) 55%,var(--tab) 95%)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--fade)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{min-height:100%;background:var(--page);overflow-x:clip}
 /* The browser's own scrollbars, so they can always be clicked and dragged. They're 14px wide to
@@ -24,20 +19,20 @@ html{min-height:100%;background:var(--page);overflow-x:clip}
 @media (hover:hover) and (pointer:fine){
   *::-webkit-scrollbar{width:14px;height:14px}
   *::-webkit-scrollbar-track,*::-webkit-scrollbar-corner{background:transparent}
-  *::-webkit-scrollbar-thumb{min-width:44px;min-height:44px;border:3px solid transparent;border-radius:7px;background:rgba(28,26,31,.55) padding-box}
-  *::-webkit-scrollbar-thumb:hover,*::-webkit-scrollbar-thumb:active{background-color:rgba(28,26,31,.75)}
+  *::-webkit-scrollbar-thumb{min-width:44px;min-height:44px;border:3px solid transparent;border-radius:7px;background:rgba(59,57,96,.55) padding-box}
+  *::-webkit-scrollbar-thumb:hover,*::-webkit-scrollbar-thumb:active{background-color:rgba(59,57,96,.75)}
   /* The page's bar sits beside the colors above, not on them, so its track repeats them, and the
      dark layer behind a form. The track is always there, so nothing moves sideways between tabs. */
   html{overflow-y:scroll}
-  body::-webkit-scrollbar-track{background:linear-gradient(var(--shade,transparent),var(--shade,transparent)),linear-gradient(var(--page) 90px,var(--mid) 55%,var(--tab) 95%)}
-  body:has(.scrim.show){--shade:rgba(28,26,31,.55)}
+  body::-webkit-scrollbar-track{background:linear-gradient(var(--shade,transparent),var(--shade,transparent)),var(--fade)}
+  body:has(.scrim.show){--shade:rgba(59,57,96,.6)}
   .sheet-scroll::-webkit-scrollbar-track{margin-block:12px}
   .cselpop::-webkit-scrollbar-track{margin-block:6px}
 }
 body{margin:0;color:var(--ink);font-family:'Hanken Grotesk','Segoe UI',Roboto,Helvetica,Arial,sans-serif;
-  font-size:16px;line-height:1.45;font-weight:500;padding-bottom:150px;overflow-x:clip;max-width:100%}
+  font-size:16px;line-height:1.45;font-weight:500;padding-bottom:110px;overflow-x:clip;max-width:100%}
 h1,h2,h3{margin:0}
-h2,h3,.title,.group-h,.btn,.fab,.nm,.cfmsg,.caltitle,.tclock{font-family:var(--serif);font-variant-numeric:lining-nums}
+h2,h3,.title{font-family:var(--display);font-weight:700}
 button{font:inherit;cursor:pointer;border:none;background:none;color:inherit;padding:0}
 input,select,textarea{font:inherit;color:var(--ink)}
 input,textarea,select{accent-color:var(--ink)}
@@ -47,123 +42,147 @@ svg{display:block}
 :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 
 /* ---- top bar and tabs ---- */
-header{position:sticky;top:0;z-index:20;height:60px;padding:0 10px 0 18px;display:flex;align-items:center;background:var(--page);color:var(--ink)}
-header .title{font-size:23px;font-weight:900;flex:1;letter-spacing:-.2px}
+header{position:sticky;top:0;z-index:20;height:58px;padding:0 6px 0 12px;display:flex;align-items:center;background:var(--page);color:var(--ink)}
+header .title{font-size:26px;flex:1}
 header button{width:44px;height:44px;border-radius:10px;display:grid;place-items:center}
-header button:hover{background:rgba(28,26,31,.09)}
+header button:hover{background:rgba(59,57,96,.09)}
 header button svg{width:24px;height:24px}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:var(--edge);
-  display:flex;gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
-nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 2px 6px;border-radius:10px;font-size:13px;font-weight:600}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-radius:20px 20px 0 0;
+  display:flex;padding:8px 8px calc(7px + env(safe-area-inset-bottom))}
+nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 2px 6px;border-radius:14px;font-size:12.5px;font-weight:600}
+/* The Add button sits in the middle. */
+nav button:nth-child(2){margin-right:76px}
 nav button svg{width:26px;height:26px;margin:2px 0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav button:hover{background:var(--soft)}
-nav button.active{background:var(--tab);font-weight:700}
-.food{flex:none;width:44px;height:44px;overflow:visible}
+nav button.active{background:var(--sel);font-weight:700}
+.food{flex:none;width:44px;height:44px;overflow:visible;color:var(--ink)}
 
-main{max-width:1080px;margin:0 auto;padding:6px 16px 30px}
-.viewhead{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 14px;margin:4px 0 14px;color:var(--ink)}
-.viewhead h2{font-size:clamp(38px,6vw,54px);font-weight:900;line-height:1.05;letter-spacing:-.8px}
+main{max-width:1080px;margin:0 auto;padding:2px 12px 0}
+.viewhead{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 14px;margin:4px 0 10px;color:var(--ink)}
+.viewhead h2{font-size:clamp(36px,4.4vw,46px);line-height:1.1}
 .viewhead .count{font-weight:600}
-.group-h{font-size:22px;font-weight:800;line-height:1.2;color:var(--ink);margin:28px 0 10px}
+.group-h{font-size:19px;font-weight:700;line-height:1.2;color:var(--ink);margin:28px 0 10px}
 
 /* ---- search and filters ---- */
 .tools{display:flex;gap:8px;margin-bottom:18px}
-.search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:var(--card);border:var(--edge);border-radius:10px;padding:0 6px 0 12px;height:44px}
+.search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:var(--card);border-radius:14px;padding:0 6px 0 12px;height:44px}
 .search:focus-within{outline:3px solid var(--ink);outline-offset:2px}
 .search svg{width:19px;height:19px;flex:none}
 .search input{border:none;background:none;outline:none;flex:1;min-width:0;height:100%}
 .search .clearx{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:8px}
 .search .clearx svg{width:15px;height:15px}
 .search .clearx:hover{background:var(--soft)}
-.dirbtn,.csel.filter{height:44px;background-color:var(--card);border:var(--edge);border-radius:10px;font-weight:600;font-size:15px}
+.dirbtn,.csel.filter{height:44px;background-color:var(--card);border-radius:14px;font-weight:600;font-size:15px}
 .dirbtn{flex:none;width:44px;font-size:18px}
 .csel.filter{padding:0 32px 0 12px}
 .dirbtn:hover,.csel.filter:hover{background-color:var(--soft)}
 .chevsel{appearance:none;-webkit-appearance:none;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M1 3.5h10L6 9.5z' fill='%231c1a1f'/%3E%3C/svg%3E");
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%233b3960' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 11px center;background-size:10px;padding-right:30px;cursor:pointer}
 
 /* ---- shared card parts ---- */
-.panel,.shelf>.card{background:var(--card);border-radius:14px}
-.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:14px}
-.nm{font-size:20px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
-.sub{color:var(--muted);font-size:15px;margin-top:3px}
-.sub>span+span::before{content:", "}
+.panel,.meal{background:var(--card);border-radius:18px}
+.nm{font-size:18px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.sub{color:var(--muted);font-size:15px;margin-top:2px}
+.sub>span:not(:last-child)::after{content:", "}
 .sub,.chip{overflow-wrap:anywhere}
-.notes{color:var(--muted);font-size:15px;margin-top:8px;white-space:pre-line}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.notes{color:var(--muted);font-size:14.5px;margin-top:2px;white-space:pre-line}
+.chips{display:flex;gap:2px 10px;flex-wrap:wrap;align-items:center;margin-top:4px}
 .chips:empty{display:none}
-.chip{font-size:14px;font-weight:600;line-height:1.3;padding:3px 9px;border-radius:6px;background:var(--soft);white-space:nowrap}
-.chip.ok{background:var(--tint)} .chip.low,.chip.out{background:var(--warn)} .chip.out{color:var(--bad)}
-.linkbtn,.addline,.addsec,.addpack{color:var(--plum);font-weight:600;font-size:15px}
+.chip{font-size:14.5px;font-weight:700;line-height:1.3;white-space:nowrap}
+.chip.out{color:var(--bad)}
+.chip.exp,.chip.ok{padding:3px 9px;border-radius:8px}
+.chip.exp{background:var(--bad);color:#fff} .chip.ok{background:var(--page)}
+.linkbtn,.addline,.addsec,.addpack{color:var(--ink);font-weight:600;font-size:15px}
 .linkbtn:hover,.addline:hover,.addsec:hover,.addpack:hover{text-decoration:underline;text-underline-offset:3px}
-.cardactions{display:flex;gap:4px 18px}
-.cardactions .linkbtn{padding:9px 0;margin:-4px 0 -8px;color:var(--muted)}
-.cardactions .linkbtn:hover{color:var(--ink)}
 .card[role=button]{cursor:pointer}
-.empty{text-align:center;padding:44px 24px;background:var(--card);border-radius:14px;color:var(--muted)}
+.empty{text-align:center;padding:44px 24px;background:var(--card);border-radius:18px;color:var(--muted)}
 .empty .food{width:88px;height:88px;margin:0 auto 10px}
-.empty .nm{color:var(--ink);font-size:24px;margin-bottom:4px}
+.empty .nm{color:var(--ink);font-size:22px;margin-bottom:4px}
 
-/* ---- prepped: the bar is the container, emptying as servings get eaten ---- */
-.meal{padding:16px;display:flex;flex-direction:column}
-.meal .row1{display:flex;gap:14px;align-items:flex-start}
-.meal .food{width:60px;height:60px}
-.meal .portion{margin-top:auto;padding-top:14px}
-.portion{display:flex}
-.portion button{width:48px;height:42px;border:var(--edge);background:var(--card);font-size:22px;font-weight:600;line-height:1}
-.portion button:first-child{border-radius:10px 0 0 10px} .portion button:last-child{border-radius:0 10px 10px 0}
-.portion button:hover{background:var(--soft)} .portion button:active{background:var(--line)}
-.portion .bar{flex:1;height:42px;border:solid var(--ink);border-width:1.5px 0;display:grid;place-items:center;font-weight:700;
-  background:linear-gradient(var(--fill),var(--fill)) 0 0/var(--left) 100% no-repeat var(--card)}
-.portion{--fill:var(--tab)}
-.meal .cardactions{margin-top:10px}
+/* ---- jars and tubs: how full they are is what's left ---- */
+.jar,.tub{position:relative;flex:none}
+.jar{width:118px;height:136px} .tub{width:112px;height:84px}
+.jar>svg:first-child,.tub>svg:first-child{width:100%;height:100%}
+.jar .food,.tub .food{position:absolute;left:50%;top:62%;translate:-50% -50%;width:49%;height:auto;aspect-ratio:1}
+.tub .food{top:60%;width:41%}
+.glass{fill:var(--glass)} .filling{fill:var(--filling)} .line{fill:none;stroke:var(--ink);stroke-width:1.4}
+.label{fill:#fff;stroke:var(--ink);stroke-width:.9} .lid{fill:var(--lid);stroke:var(--ink);stroke-width:1.4}
 
-/* ---- inventory and restock: rows on one white panel ---- */
-.panel{padding:2px 16px}
-.panel .card{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:0 14px;align-items:center;padding:13px 0}
-.panel .card+.card{border-top:1px solid var(--line)}
-.panel .nm{font-size:18px}
-.panel .notes{margin-top:4px}
-.stock{text-align:right;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;min-width:76px}
-.stock i{display:block;height:7px;border-radius:4px;margin-top:6px;background:linear-gradient(#7ccfda,#7ccfda) 0 0/var(--left) 100% no-repeat #e9e6ec}
-.panel .cardactions{grid-column:2/-1;margin-top:5px}
-.cols>.group-h:first-child,.cols>div:first-child>.group-h:first-child{margin-top:0}
+.lid1{--lid:#b5dcc8;--filling:#dff0e7} .lid2{--lid:#f8c6a2;--filling:#fde7d7} .lid3{--lid:#b4cdef;--filling:#e0eaf9}
 
-/* ---- recipes ---- */
-.recipe{display:flex;overflow:hidden;min-height:112px}
-.shelf>.recipe{transition:transform .12s}
-.shelf>.recipe:hover{transform:translateY(-2px)}
-.recipe .cover{flex:none;width:96px;display:grid;place-items:center;background:var(--cover)}
-.recipe .cover .food{width:66px;height:66px}
-.recipe .about{flex:1;min-width:0;padding:14px 16px;display:flex;flex-direction:column;justify-content:center}
-.missing{margin-top:7px;font-size:15px}
+/* ---- prepped ---- */
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:14px}
+.meal{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 15px;padding:14px 16px 11px 14px}
+.meal .tub{align-self:center}
+.meal .sub{font-size:14.5px}
+.ctl{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;align-self:end;padding-top:10px}
+.portion{display:flex;flex:1;min-width:170px;max-width:210px;border-radius:10px;background:var(--soft)}
+.portion button{width:44px;height:36px;border-radius:10px;font-size:19px;font-weight:600;line-height:1}
+.portion button:hover{background:var(--sel)} .portion button:active{background:var(--page)}
+.portion .bar{flex:1;height:36px;display:grid;place-items:center;font-weight:700;font-size:14.5px}
+.cardactions{display:flex;gap:22px;margin-left:auto}
+.cardactions .linkbtn{padding:7px 0;font-size:14.5px;color:var(--muted)}
+.cardactions .linkbtn:hover{color:var(--ink)}
+
+/* ---- inventory and recipes: jars and books on shelves ----
+   Each one draws its shelf far past its own right side, and the list cuts it off at the edge, so a
+   shelf always goes all the way across, however many fit in a row. */
+.jars,.books{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow-x:clip}
+.jars>.card,.books>.card{position:relative;display:flex;flex-direction:column;outline-offset:-3px;border-radius:8px}
+.jar+.under::before,.book::after{content:"";position:absolute;left:0;width:3000px;height:9px;background:#fff;border-bottom:3px solid var(--shelf);box-sizing:content-box}
+.item{align-items:center;padding-top:18px}
+.item .jar{z-index:1;transition:transform .12s} .item:hover .jar{transform:translateY(-3px)}
+.under{width:100%;text-align:center;padding:17px 6px 0;min-height:74px;margin-top:-4px}
+.under::before{top:150px}
+.under .chips{justify-content:center;margin-top:1px;gap:0 10px}
+.stock{color:var(--muted);font-size:15px;margin-top:1px;overflow-wrap:anywhere}
+.fact{display:flex;justify-content:space-between;gap:20px;padding:10px 0;border-bottom:1px solid var(--line)}
+.fact>span{color:var(--muted)} .fact b{font-weight:600;text-align:right;overflow-wrap:anywhere}
+.recipe{padding:12px 6px 0}
+.book{flex:1;display:flex;flex-direction:column;align-items:center;text-align:center;padding:15px 10px 14px 20px;border:var(--edge);border-bottom:0;border-radius:4px 11px 0 4px;
+  background:var(--cover)}
+.book::before{content:"";position:absolute;top:0;bottom:0;left:0;width:12px;background:var(--lid);border-right:var(--edge);border-radius:3px 0 0 0}
+.book{position:relative} .book{margin-bottom:12px} .book::after{left:-20px;top:100%}
+.recipe:hover .book{background-color:#fff}
+.recipe .food{width:68px;height:68px;margin-bottom:8px}
+.recipe .sub{font-size:14px}
+.recipe .sub>span{display:inline-block} .recipe .sub>span:not(:last-child)::after{content:",\00a0"}
+.missing{margin-top:auto;padding-top:8px;font-size:14px;line-height:1.35;max-width:100%;overflow-wrap:anywhere}
 .missing b{font-weight:700;color:var(--bad)}
-.missing.all{color:var(--plum);font-weight:600}
-.needsamt{color:var(--plum)}
+.missing.all{font-weight:600}
+
+/* ---- restock: shopping lists with a torn edge ---- */
+.panel{padding:4px 16px}
+.receipt{border-radius:12px 12px 0 0;padding-bottom:16px;mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/14px 100%}
+.panel .card{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:0 14px;align-items:center;padding:13px 0;outline-offset:-3px}
+.panel .card+.card{border-top:1px solid var(--line)}
+.panel .nm{font-size:17px}
+.cols>.group-h:first-child,.cols>div:first-child>.group-h:first-child{margin-top:0}
 
 /* ---- buttons ---- */
 .btnrow{display:flex;gap:12px;margin-top:14px}
-.btn{flex:1;min-height:46px;padding:9px 16px;border-radius:10px;font-weight:700;font-size:17px;line-height:1.2;text-align:center;border:var(--edge);background:var(--card);box-shadow:0 3px 0 var(--ink)}
+.btn{flex:1;min-height:46px;padding:9px 16px;border-radius:14px;font-weight:700;font-size:16px;line-height:1.2;text-align:center;border:var(--edge);background:var(--card)}
 .btn:hover{background:var(--soft)}
-.btn:active,.fab:active{transform:translateY(3px);box-shadow:none}
-.btn.primary{background:var(--lime)} .btn.primary:hover{background:var(--lime-hover)}
+.btn:active,.fab:active{filter:brightness(.95)}
+.btn.primary{background:var(--lid)} .btn.primary:hover{background:var(--lid-hover)}
 .btn.danger{color:var(--bad);flex:none} .btn.danger:hover{background:var(--warn)}
-.fab{position:fixed;display:flex;right:16px;bottom:calc(88px + env(safe-area-inset-bottom));height:50px;padding:0 20px 0 15px;border-radius:25px;background:var(--lime);
-  align-items:center;gap:7px;font-size:18px;font-weight:700;border:var(--edge);box-shadow:0 3px 0 var(--ink);z-index:25}
-.fab:hover{background:var(--lime-hover)}
-.fab svg{width:20px;height:20px;stroke-width:2.6}
+.fab{position:fixed;display:grid;place-items:center;left:50%;translate:-50%;bottom:calc(14px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--lid);border:var(--edge);font-weight:700;z-index:31}
+.fab:hover{background:var(--lid-hover)}
+.fab svg{width:26px;height:26px;stroke-width:2.4}
+.fab span{display:none}
 
 /* ---- sheets and forms ---- */
-.scrim{position:fixed;inset:0;background:rgba(28,26,31,.55);z-index:40;display:none;align-items:flex-end;justify-content:center}
+.scrim{position:fixed;inset:0;background:rgba(59,57,96,.6);z-index:40;display:none;align-items:flex-end;justify-content:center}
 .scrim.show{display:flex}
-.sheet{background:var(--card);width:100%;max-width:600px;max-height:92vh;overflow:hidden;border-radius:16px 16px 0 0;display:flex;flex-direction:column}
+.sheet{background:var(--card);width:100%;max-width:600px;max-height:92vh;overflow:hidden;border-radius:20px 20px 0 0;display:flex;flex-direction:column}
 .sheet:focus{outline:none}
 .sheet-scroll{overflow-y:auto;min-height:0;padding:22px 20px calc(24px + env(safe-area-inset-bottom))}
-.sheet h3{font-size:28px;font-weight:900;line-height:1.1;letter-spacing:-.3px;margin-bottom:16px;overflow-wrap:anywhere}
+.sheet h3{font-size:29px;line-height:1.1;margin-bottom:16px;overflow-wrap:anywhere}
 .sheet .group-h{color:var(--ink);margin:26px 0 6px}
-.rd-top{display:flex;align-items:center;gap:16px;background:var(--page);margin:-22px -20px 16px;padding:20px}
+.rd-top{display:flex;align-items:center;gap:16px;background:linear-gradient(100deg,var(--page),var(--end));margin:-22px -20px 16px;padding:20px}
 .rd-top .food{width:84px;height:84px}
+.rd-top .jar{width:92px;height:106px} .rd-top .jar .food{width:45px;height:45px}
 .rd-top h3{margin:0}
 .rd-top .sub{color:var(--ink)}
 .field{margin-bottom:14px}
@@ -188,14 +207,14 @@ main{max-width:1080px;margin:0 auto;padding:6px 16px 30px}
 .sec{background:var(--soft);border-radius:12px;padding:12px;margin-bottom:10px}
 .sechead{display:flex;gap:8px;align-items:center;margin-bottom:10px}
 .sectitle{flex:1;min-width:0;padding:9px 11px;font-weight:600}
-.req{padding:10px 0 12px;border-top:1px solid #d8d4db}
+.req{padding:10px 0 12px;border-top:1px solid var(--line)}
 .reqbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-bottom:7px}
 .reqbar .reqctrls{margin-left:auto}
 .optchk{display:inline-flex;align-items:center;gap:6px;font-size:14px}
 .optchk input{width:16px;height:16px;margin:0}
 .reqctrls{flex:none;display:inline-flex;gap:2px}
 .reqctrls button,.altx,.pk-rm{width:30px;height:34px;border-radius:8px;color:var(--muted);font-size:14px;font-weight:700;display:grid;place-items:center;flex:none}
-.reqctrls button:hover,.altx:hover,.pk-rm:hover{background:#e0dce4;color:var(--ink)}
+.reqctrls button:hover,.altx:hover,.pk-rm:hover{background:var(--sel);color:var(--ink)}
 .altrow{display:flex;gap:5px;align-items:center;margin-bottom:5px}
 .orlbl{flex:none;font-weight:700;text-align:center}
 .orlbl:empty{display:none}
@@ -234,6 +253,7 @@ main{max-width:1080px;margin:0 auto;padding:6px 16px 30px}
 }
 
 /* recipe page */
+.rd-top+.chips{margin-top:0}
 .servscale{display:flex;align-items:center;gap:10px;margin-top:14px;font-weight:600}
 .rd-ing{display:flex;gap:11px;padding:9px 0;border-bottom:1px solid var(--line)}
 .rd-ing .mark{width:22px;height:22px;margin-top:1px;border-radius:6px;display:grid;place-items:center;flex:none;font-weight:700}
@@ -251,7 +271,7 @@ main{max-width:1080px;margin:0 auto;padding:6px 16px 30px}
 .optnote,.noamt,.ingnote,.prepnote{color:var(--muted);font-size:15px}
 .optnote{margin-left:4px}
 .reqtext .short,.ingexp{color:var(--bad);font-weight:600}
-.srclink{color:var(--plum);font-weight:600;word-break:break-all}
+.srclink{color:var(--ink);font-weight:600;word-break:break-all}
 .nutrow{display:grid;grid-template-columns:repeat(4,1fr);padding:9px 0;border-bottom:1px solid var(--line)}
 .nutcell b{display:block;font-weight:700;font-size:19px;line-height:1.2}
 .nutcell span{font-size:14px;color:var(--muted)}
@@ -271,45 +291,44 @@ main{max-width:1080px;margin:0 auto;padding:6px 16px 30px}
 .ckpick{padding:7px 30px 7px 10px;max-width:230px}
 
 /* ---- menu, message, confirm, timer, loading ---- */
-.menuwrap{position:fixed;top:56px;right:12px;width:256px;background:var(--card);border:var(--edge);border-radius:12px;box-shadow:0 3px 0 var(--ink);z-index:50;padding:6px;display:none}
+.menuwrap{position:fixed;top:56px;right:12px;width:256px;background:var(--card);border:var(--edge);border-radius:12px;;z-index:50;padding:6px;display:none}
 .menuwrap.show{display:block}
 .menuwrap button{display:block;width:100%;text-align:left;padding:11px 12px;border-radius:8px}
 .menuwrap button:hover{background:var(--soft)}
 .menuwrap .sep{height:1px;background:var(--line);margin:6px}
-#toast{position:fixed;left:50%;bottom:calc(152px + env(safe-area-inset-bottom));transform:translate(-50%,12px);background:var(--ink);color:#fff;
+#toast{position:fixed;left:50%;bottom:calc(104px + env(safe-area-inset-bottom));transform:translate(-50%,12px);background:var(--ink);color:#fff;
   padding:11px 18px;border-radius:10px;font-weight:600;opacity:0;transition:.2s;z-index:60;pointer-events:none;width:max-content;max-width:calc(100vw - 32px);text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
-#messages{position:sticky;top:60px;z-index:19}
-.note{display:flex;align-items:center;gap:12px;box-sizing:border-box;width:min(1048px,100% - 32px);margin:8px auto;background:var(--warn);border:var(--edge);border-radius:12px;padding:11px 14px;font-weight:600}
+#messages{position:sticky;top:58px;z-index:19}
+.note{display:flex;align-items:center;gap:12px;box-sizing:border-box;width:min(1048px,100% - 24px);margin:8px auto;background:var(--warn);border:var(--edge);border-radius:12px;padding:11px 14px;font-weight:600}
 #saveBar[hidden]{display:none}
 #messages span{flex:1;min-width:0;overflow-wrap:anywhere}
 #messages .linkbtn{flex:none;padding:6px 4px;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .qr{max-width:280px;margin:0 auto 12px}
 .qr svg{display:block;width:100%;height:auto}
 #confirm{align-items:center;padding:16px}
-.cfsheet{max-width:380px;border-radius:16px;padding:20px;overflow-y:auto}
-.cfmsg{font-weight:800;font-size:21px;line-height:1.25;margin-bottom:6px;overflow-wrap:anywhere}
+.cfsheet{max-width:380px;border-radius:20px;padding:20px;overflow-y:auto}
+.cfmsg{font-weight:700;font-size:20px;line-height:1.25;margin-bottom:6px;overflow-wrap:anywhere}
 .cfsave3{flex-wrap:wrap}
 .cfsave3 .btn{flex:1;min-width:104px}
 .sharecol{display:flex;flex-direction:column;gap:12px;margin-top:14px}
 .sharecol .btn{flex:none}
-#timerBar{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:55;display:none;align-items:center;gap:8px;padding:9px 9px 9px 16px;background:var(--ink);color:#fff;border-radius:12px;max-width:600px;margin:0 auto}
+#timerBar{position:fixed;left:12px;right:12px;bottom:calc(94px + env(safe-area-inset-bottom));z-index:55;display:none;align-items:center;gap:8px;padding:9px 9px 9px 16px;background:var(--ink);color:#fff;border-radius:12px;max-width:600px;margin:0 auto}
 #timerBar.show{display:flex}
 #timerBar.done{background:var(--page);color:var(--ink)}
 #timerBar .tlabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 #timerBar .tclock{font-weight:800;font-size:23px;line-height:1;padding:4px 6px 0;flex:none;font-variant-numeric:lining-nums tabular-nums}
 #timerBar .tbtn{flex:none;height:38px;background:#fff;color:var(--ink);border-radius:8px;padding:0 13px;font-weight:600}
-body.timer-on .fab{bottom:calc(152px + env(safe-area-inset-bottom))}
-body.timer-on{padding-bottom:210px}
+body.timer-on #toast{bottom:calc(164px + env(safe-area-inset-bottom))}
+body.timer-on{padding-bottom:180px}
 body.timer-on .sheet-scroll{padding-bottom:160px}   /* so the last buttons can scroll clear of the timer */
-#cover{position:fixed;inset:0;overflow-y:auto;background:var(--page);color:var(--ink);z-index:80;display:grid;place-items:center;text-align:center;padding:30px}
-body:has(#cover:not([style*=none])){--mid:var(--page);--tab:var(--page)}   /* so the scrollbar's strip matches */
+#cover{position:fixed;inset:0;overflow-y:auto;background:var(--fade);color:var(--ink);z-index:80;display:grid;place-items:center;text-align:center;padding:30px}
 #cover .box{max-width:440px}
 #cover .food{width:120px;height:120px;margin:0 auto 8px}
-#cover h2{font-size:32px;font-weight:900;line-height:1.1;margin-bottom:8px}
+#cover h2{font-size:32px;line-height:1.1;margin-bottom:8px}
 #cover p{color:var(--ink)}
 #cover .btn{color:var(--ink)}
-#cover a,.rd-steps a{color:var(--plum);font-weight:600}
+#cover a,.rd-steps a{color:var(--ink);font-weight:600}
 #cover ol{margin:16px 0;padding-left:22px;text-align:left}
 #cover li{margin:6px 0}
 #cover form{text-align:left}
@@ -320,7 +339,7 @@ body:has(#cover:not([style*=none])){--mid:var(--page);--tab:var(--page)}   /* so
 /* ---- dropdown and calendar popups ---- */
 .csel{text-align:left;display:inline-flex;align-items:center;white-space:nowrap;overflow:hidden;min-width:0}
 .csel-lab,.cdate-lab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cselpop,.calpop{position:fixed;z-index:100;max-width:calc(100vw - 16px);background:var(--card);border:var(--edge);border-radius:12px;box-shadow:0 3px 0 var(--ink)}
+.cselpop,.calpop{position:fixed;z-index:100;max-width:calc(100vw - 16px);background:var(--card);border:var(--edge);border-radius:12px}
 .cselpop{max-height:290px;overflow:hidden auto;padding:5px}
 .cselopt{padding:10px 12px;border-radius:7px;cursor:pointer;white-space:nowrap}
 .cselopt.sel{font-weight:700}
@@ -353,34 +372,40 @@ body:has(#cover:not([style*=none])){--mid:var(--page);--tab:var(--page)}   /* so
   .csel.filter{flex:1 1 auto;font-size:14px;padding:0 20px 0 9px;background-position:right 7px center;background-size:9px}
   .dirbtn{width:38px}
 }
-/* ---- PC: tabs move up into the top bar, rows go on one line ---- */
+@media(min-width:480px){.jars{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:600px){.books{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:700px){.jars{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* ---- PC: tabs and the Add button move up into the top bar ---- */
 @media(min-width:800px){
-  header{height:72px;padding:0 max(16px,calc(50% - 532px)) 0 max(16px,calc(50% - 524px))}
-  header .title{font-size:27px}
-  nav{top:0;bottom:auto;left:50%;right:auto;transform:translateX(-50%);height:72px;align-items:center;background:none;border:none;padding:0;gap:2px}
-  nav button{flex:none;flex-direction:row;gap:7px;padding:5px 14px 5px 9px;font-size:16px;color:var(--ink)}
-  nav button:hover{background:rgba(28,26,31,.08)}
-  nav button.active{background:var(--card);color:var(--ink)}
+  header{height:70px;padding:0 max(8px,calc(50% - 532px)) 0 max(16px,calc(50% - 524px))}
+  nav{top:0;bottom:auto;left:50%;right:auto;transform:translateX(-50%);height:70px;align-items:center;background:none;padding:0;gap:2px}
+  nav button{flex:none;flex-direction:row;gap:7px;height:42px;padding:0 16px 0 12px;font-size:16px}
+  nav button:nth-child(2){margin-right:0}
+  nav button:hover{background:rgba(59,57,96,.08)}
+  nav button.active{background:var(--card)}
+  .fab{left:auto;right:max(56px,calc(50% - 480px));translate:none;top:14px;bottom:auto;width:auto;height:42px;padding:0 18px 0 13px;border-radius:14px;display:flex;align-items:center;gap:7px;font-size:16px}
+  .fab svg{width:20px;height:20px} .fab span{display:inline}
   .menuwrap{top:64px;right:max(16px,calc(50% - 532px))}
+  #messages{top:70px} .note{width:min(1048px,100% - 32px)}
   main{padding:14px 16px 0}
-  /* Room to scroll the last row clear of the Add button. */
-  body{padding-bottom:90px}
-  .viewhead{margin-bottom:18px}
-  .fab{right:max(24px,calc(50% - 524px));bottom:28px}
-  #toast{bottom:36px} #timerBar{bottom:20px} body.timer-on .fab,body.timer-on #toast{bottom:96px}
-  body.timer-on{padding-bottom:160px}
-  .item{grid-template-columns:44px minmax(0,1fr) auto auto}
-  .panel{padding:2px 20px}
-  .panel .item{grid-template-columns:44px minmax(0,1fr) 110px 196px;gap:0 20px}
-  .panel .item .cardactions{grid-column:auto;margin:0;justify-content:flex-end}
-  .panel .item .cardactions .linkbtn{margin:0}
-  .item .stock{text-align:left}
+  body{padding-bottom:28px}
+  .viewhead{margin-bottom:16px}
+  .group-h{margin-top:24px}
+  #toast{bottom:36px} #timerBar{bottom:20px} body.timer-on #toast{bottom:96px}
+  body.timer-on{padding-bottom:110px}
+  .panel{padding:4px 20px} .receipt{padding-bottom:16px}
+  .books{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .recipe{padding:12px 10px 0}
+  .book{padding:18px 14px 16px 26px}
+  .book::before{width:15px}
+  .recipe .food{width:76px;height:76px}
+  .meal{gap:0 20px;padding:16px 20px 12px 18px}
+  .tub{width:136px;height:102px}
   .cols{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;align-items:start} .cols>div>.group-h:first-child{margin-top:0}
 }
-/* Cards sit two to a row from here up, so an odd last one leaves the button's corner empty. */
-@media(min-width:940px){body:not(.timer-on):has(#view>.shelf:last-child>.card:last-child:nth-child(odd)){padding-bottom:28px}}
-@media(min-width:800px) and (max-width:999px){nav{left:auto;right:64px;transform:none}}
-@media(min-width:640px){.scrim{align-items:center}.sheet{border-radius:16px}}
+@media(min-width:800px) and (max-width:999px){nav{left:auto;right:112px;transform:none} .fab{width:42px;padding:0;justify-content:center} .fab span{display:none}}
+@media(min-width:900px){.jars{grid-template-columns:repeat(5,minmax(0,1fr))} .meal .tub{grid-row:1/3} .meal .ctl{grid-column:2}}
+@media(min-width:640px){.scrim{align-items:center}.sheet{border-radius:20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none !important}}
 
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
@@ -392,7 +417,7 @@ body::before,body>*:not(#printArea){display:none !important}
 #printArea{display:block}
 }
 .psheet{color:#000;max-width:720px;margin:0 auto;padding:12px 4px;line-height:1.5}
-.psheet h1{font-family:var(--serif);font-size:32px;font-weight:900;line-height:1.1;margin:0 0 4px}
+.psheet h1{font-family:var(--display);font-size:32px;line-height:1.1;margin:0 0 4px}
 .psheet h2{font-size:20px;font-weight:800;margin:20px 0 6px;border-bottom:1px solid #999;padding-bottom:2px}
 .pmeta{color:#444;font-size:14px}
 .pnut{font-size:13px;color:#333;margin-top:6px}

@@ -267,7 +267,7 @@ def no_internet_keeps_changes_and_saves_later(k):
     page.close()
     page = k.window(device)                 # opens without internet, with the change still there
     until(page, "DB.inventory.find(i=>i.id==='i1').qty===0")
-    until(page, "document.fonts.check('700 16px Vollkorn')")
+    until(page, "[...document.fonts].some(f=>f.family.includes('Sansita')&&f.status==='loaded')")
     k.edit(lambda d: by_id(d, "inventory", "i2").update(qty=7))       # meanwhile, on the other device
     k.hub.offline = False
     page.evaluate("window.dispatchEvent(new Event('online'))")
@@ -418,7 +418,7 @@ def the_page_can_be_installed(k):
     session = page.context.new_cdp_session(page)
     errors = {e["errorId"] for e in session.send("Page.getInstallabilityErrors")["installabilityErrors"]}
     same(errors - {"in-incognito", "not-from-secure-origin"}, set())      # the test's private window and certificate
-    same(page.evaluate("getComputedStyle(document.querySelector('header')).backgroundColor"), "rgb(227, 194, 247)")
+    same(page.evaluate("getComputedStyle(document.querySelector('header')).backgroundColor"), "rgb(251, 233, 238)")
 
 
 @test
@@ -961,11 +961,11 @@ def page_only_scrolls_when_it_has_to(k):
     page.evaluate("""TAB='prepped'; DB.prepped=[1,2,3,4,5].map(n=>({...DB.prepped[0],id:'m'+n,name:'Meal '+n,notes:'',bestBy:'2020-01-01'})); render()""")
     hidden = "document.documentElement.scrollHeight-innerHeight"
     same(page.evaluate(hidden), 0)
-    for width, count in ((1198, 5), (940, 5), (939, 5), (850, 5), (1198, 4), (850, 4)):     # the last card still scrolls clear of the Add button
+    for width, count in ((1198, 5), (850, 5), (850, 4), (799, 5), (412, 5)):     # the last card still scrolls clear of the Add button and the tabs
         page.set_viewport_size({"width": width, "height": 500})
         page.evaluate("n=>{ DB.prepped=DB.prepped.slice(0,n); render(); scrollTo(0,99999); }", count)
         card, add = page.locator(".meal").last.bounding_box(), page.locator("#fab").bounding_box()
-        clear = card["y"] + card["height"] <= add["y"] or card["x"] + card["width"] <= add["x"]
+        clear = card["y"] + card["height"] <= add["y"] or card["y"] >= add["y"] + add["height"]
         assert clear, "the Add button covers the last meal at %s wide: %s %s" % (width, card, add)
 
 
@@ -1043,12 +1043,65 @@ def window_opens_where_it_was_left(k):
     same(page.evaluate(WINDOW_BOX), [580, 300, 1400, 800])
 
 
+LID = "s => getComputedStyle(document.querySelector(s+' .lid')).fill"
+
+
+@test
+def jars_open_their_details(k):
+    for size in (PC, PHONE):
+        device = k.device(size)
+        page = k.window(device)
+        page.click("[data-tab=inventory]")
+        jar = page.locator(".item >> nth=1")
+        name = jar.locator(".nm").inner_text()
+        color = page.evaluate(LID, ".item:nth-child(2)")
+        jar.focus()
+        page.keyboard.press("Enter")                        # the keyboard opens it too
+        same((page.inner_text("#sheet h3"), page.evaluate(LID, "#sheet")), (name, color))
+        page.reload()                                       # and it's still open after Android closes the app
+        page.wait_for_selector("#sheet h3 >> visible=true")
+        same(page.inner_text("#sheet h3"), name)
+        page.evaluate("history.back()")
+        page.wait_for_timeout(300)
+        same(page.evaluate("[anythingOpen(), TAB]"), [False, "inventory"])
+        jar.click()
+        page.click("#sheet >> text=Edit")
+        same(page.input_value("#i_name"), name)
+        page.click("#sheet >> text=Cancel")
+    page.evaluate("openItem('i2')")
+    page.click("#sheet >> text=Used it all")
+    settle(page)
+    same((k.item("inventory", "i2")["qty"], page.evaluate("anythingOpen()")), (0, False))
+    page.evaluate("openItem('i2')")
+    page.click("#sheet >> text=Delete")
+    page.click("#confirm >> text=Delete >> nth=-1")
+    settle(page)
+    same((k.item("inventory", "i2"), page.evaluate("anythingOpen()")), (None, False))
+
+
+@test
+def jars_and_books_sit_on_whole_shelves(k):
+    page = k.open()
+    page.evaluate("""() => { DB.inventory=Array.from({length:23},(_,n)=>({...DB.inventory[0],id:'j'+n,name:'Jar '+n,qty:n%5,startQty:4}));
+        DB.recipes=Array.from({length:11},(_,n)=>({...DB.recipes[0],id:'b'+n,name:'Book '+n})); }""")
+    for width in (320, 412, 600, 799, 800, 950, 1198):
+        page.set_viewport_size({"width": width, "height": 900})
+        for tab, card in (("inventory", ".item"), ("recipes", ".recipe")):
+            page.click("[data-tab=%s]" % tab)
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), "%s scrolls sideways at %s" % (tab, width)
+            rows = page.evaluate("""card => { const rows={}; document.querySelectorAll(card).forEach(c=>(rows[Math.round(c.getBoundingClientRect().top)]??=[]).push([...c.classList].find(x=>/^lid\\d/.test(x)))); return Object.values(rows); }""", card)
+            assert all(a != b for row in rows for a, b in zip(row, row[1:])), "%s at %s: two of one color side by side" % (tab, width)
+    full, empty = page.evaluate("[jarArt({name:'Salt',qty:4,startQty:4}), jarArt({name:'Salt',qty:0,startQty:4})].map(x=>x.includes('filling'))")
+    same((full, empty), (True, False))
+
+
 @test
 def buttons_that_would_do_nothing(k):
     page = k.open(PHONE)
     page.evaluate("DB.inventory.push({id:'e0',name:'Empty jar',qty:0,startQty:2,unit:'jar',category:'',location:'Freezer'}); TAB='inventory'; render()")
-    row = page.locator(".item", has_text="Empty jar")
-    assert row.locator("text=Edit").count() == 1 and row.locator("text=Used it all").count() == 0, "an empty item can be used up again"
+    page.click("text=Empty jar")
+    assert page.locator("#sheet >> text=Edit").count() == 1 and page.locator("#sheet >> text=Used it all").count() == 0, "an empty item can be used up again"
+    same(page.locator("#sheet .filling").count(), 0)
     page.evaluate("DB.recipes[0].servings=1; openRecipe('r1')")
     assert page.locator("#sheet .stepper button >> nth=0").is_disabled(), "servings can go below 1"
 

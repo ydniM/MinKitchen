@@ -22,5 +22,12 @@ Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, 
 - Timers in a recipe's instructions are only for the PC. On Android the times are plain text, because a web app can't ring once Android
   closes it, and Google's Clock app can't be handed one: Chrome can't send SET_TIMER, and Clock refuses its own `clock-app://` address
   from a web page ("can't verify the app sending this request", tried on the Pixel 2026-12-27). Don't try again.
+- **Look: "Pantry shelves with mixed lids"** (Mindy's pick, 2026-12-29). Pale pink fading to pale blue, one dark blue ink, white cards. Meals are tubs, inventory is
+  jars, recipes are books, and restock is torn receipts. Lids and spines take turns in pink, mint, peach, and blue (`lid` in Kitchen.js). A jar is as full as what's left (`jarArt`, `tubArt`).
+  Red is only for expired and missing. Rejected: yellow wallpaper, patterns, quirky fonts, colored book covers, and one color for everything (mint).
+  Sansita is only for the app name and titles, Hanken Grotesk for the rest.
+- `Food.svg`: outlines are `currentColor` and fills come from a few soft tints, so a new drawing should use those. A food whose picture is a jar needs a `spoonjar` twin for its label.
+- Each jar and book draws its shelf far past its right side and the list cuts it off, so shelves reach across with any number in a row.
+- Icon: a pantry jar with a carrot label. The one in index.html switches to a plain jar at 16 px. `Icon-Maskable.png` fills the square for Android.
 - Scrollbars are the browser's own, styled in CSS. Never script them.
 - Tests: `python "Tests/Run Tests.py"`. They use a stand-in for GitHub at the real addresses, with made-up food. Never test on the real kitchen. Add a check for every fix.

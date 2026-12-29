@@ -21,4 +21,4 @@ If a device is lost, delete the key at https://github.com/settings/personal-acce
 
 ## Credits
 
-Food drawings by [OpenMoji](https://openmoji.org), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Some were recolored or added to match. Fonts: [Vollkorn](https://github.com/FAlthausen/Vollkorn-Typeface) and [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), SIL Open Font License 1.1. `QR Code.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, MIT.
+Food drawings by [OpenMoji](https://openmoji.org), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Some were recolored or added to match. Fonts: [Sansita](https://fonts.google.com/specimen/Sansita) and [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), SIL Open Font License 1.1. `QR Code.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, MIT.

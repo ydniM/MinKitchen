@@ -39,13 +39,14 @@ pot: butter chicken soup, soup, stew, chili con carne, broth, stock, dal, daal, 
 jarorange: jam, jelly, marmalade, preserves, salsa, peanut butter, almond butter, cashew butter, nut butter, curry paste, buffalo sauce
 candy: candy, gummy, gummies, sprinkles
 curry: curry, tikka, korma, vindaloo, butter chicken
-bottle: vinegar, oil, cooking spray, soy sauce, tamari, fish sauce, oyster sauce, hoisin, teriyaki, mirin, syrup, sriracha, hot sauce, bbq sauce, barbecue sauce, worcestershire, molasses, vanilla extract, extract, liquid aminos
+soy: soy sauce, tamari, fish sauce, oyster sauce, hoisin, teriyaki, worcestershire, liquid aminos
+oil: oil, cooking spray
+bottle: vinegar, mirin, syrup, sriracha, hot sauce, bbq sauce, barbecue sauce, molasses, vanilla extract, extract
 jargreen: wasabi, pesto, chimichurri, relish, pickle, pickled jalapeno, salsa verde, green chutney
 jarred: pasta sauce, pizza sauce, marinara, ketchup, gochujang, harissa, chili crisp, chili sauce, chili garlic sauce, cranberry sauce, sun dried tomato
 jaryellow: aioli, mustard, mayo, mayonnaise, ghee, tahini, applesauce, apple sauce, honey mustard
 jar: sauce, dressing, ranch, garlic powder, onion powder, garlic salt, onion salt, protein powder, bread flour, rice flour, corn flour, almond flour, coconut flour, coconut sugar, potato starch, tartar, gravy, tzatziki
 jarbrown: chili powder, chili flake, pepper flake, crushed red pepper, red pepper powder, gochugaru, white pepper, black pepper, lemon pepper, ground pepper, peppercorn, ground ginger, ginger powder, star anise, saffron, sesame seed, chia seed, poppy seed, flax seed, flaxseed, pumpkin pie spice, seasoning, spice, miso, nutella, cinnamon sugar
-bottle: chili oil
 greenchili: green chili, green chile
 chili: chili pepper, thai chili, red chili, bird chili, bird's eye chili, fresno chili, dried chili, chilis, chilies, habanero
 pot: chili
@@ -111,7 +112,7 @@ chocolate: chocolate
 coconut: coconut
 butter: butter, margarine
 cheese: cheese, parmesan, cheddar, mozzarella, feta, ricotta, swiss, gruyere, provolone, brie, gouda, queso
-milk: milk, kefir
+carton: milk, kefir
 crab: crab
 lobster: lobster, crawfish
 squid: squid, calamari, octopus
@@ -170,21 +171,30 @@ nut: cashew, almond, walnut, pecan, pistachio, hazelnut, chestnut, macadamia, nu
 ice: ice`.trim().split("\n").map(l=>{ const [id,words]=l.split(": ");
   return [id,new RegExp("(^|[^a-z])("+words.split(", ").sort((a,b)=>b.length-a.length).join("|")+")(s|es)?([^a-z]|$)")]; });
 const CAT_ART={
-  "Protein":"basket","Vegetable":"basket","Fruit":"basket","Dairy":"carton","Grain/Starch":"wheat","Oils & Fats":"bottle","Baking":"jar",
+  "Protein":"basket","Vegetable":"basket","Fruit":"basket","Dairy":"carton","Grain/Starch":"wheat","Oils & Fats":"oil","Baking":"jar",
   "Sauce/Condiment":"jar","Canned & Jarred":"can","Frozen":"ice","Herbs & Spices":"jarbrown","Nuts & Seeds":"nut","Beverage":"soda","Other":"basket",
   "Main":"pan","Rice/Grain":"rice","Pasta":"pasta","Noodles":"noodles","Curry":"curry","Soup":"pot","Salad":"salad","Dessert":"cake","Sauce":"jar"
 };
-function foodArt(name,cat){ const n=norm(name).normalize("NFD").replace(/[\u0300-\u036f]/g,""), hit=FOOD_WORDS.find(([,re])=>re.test(n)); return art(hit?hit[0]:CAT_ART[cat]||"plate"); }
+function foodId(name,cat){ const n=norm(name).normalize("NFD").replace(/[\u0300-\u036f]/g,""), hit=FOOD_WORDS.find(([,re])=>re.test(n)); return hit?hit[0]:CAT_ART[cat]||"plate"; }
+const foodArt=(name,cat)=>art(foodId(name,cat));
 const STATUS={OUT:"Out",LOW:"Low",EXPIRED:"Expired"};
 /* "Dec 30", with the year only when it isn't this one. */
 function shortDate(iso){ return fmtDate(iso).replace(", "+new Date().getFullYear(),""); }
-/* The best-by date: a colored label when it's close or past, plain text otherwise. */
+/* The best-by date: bold when it's close, a red label when it's past, plain text otherwise. */
 function bestBy(item){ const fr=freshness(item.bestBy); if(!fr) return {text:"",chip:""};
   const dd=daysUntil(item.bestBy), d=esc(shortDate(item.bestBy));
   if(fr.c==="ok") return {text:`<span>best by ${d}</span>`,chip:""};
-  return {text:"",chip:`<span class="chip ${fr.c}">${dd<0?"Expired "+d:dd===0?"Use today":dd===1?"Use by tomorrow":`Use by ${d}`}</span>`}; }
-/* How full to draw an item's bar: what's left out of what it started with. */
-function leftOver(now,start){ return Math.round(Math.min(1,num(now)/(num(start)||num(now)||1))*100)+"%"; }
+  return {text:"",chip:`<span class="chip ${dd<0?"exp":"low"}">${dd<0?"Expired "+d:dd===0?"Use today":dd===1?"Use by tomorrow":`Use by ${d}`}</span>`}; }
+/* What's left out of what it started with, from 0 to 1. */
+function leftOver(now,start){ return Math.max(0,Math.min(1,num(now)/(num(start)||num(now)||1))); }
+/* A jar or a tub, filled as high as what's left, with the food on its label. Their shapes (#jarShape
+   and #tubShape) are in index.html. A food whose picture is a jar gets a spoonful of it instead. */
+const wave=(y,w,step)=>`<path class="filling" d="M0 ${y.toFixed(1)}q${step/2}-4 ${step} 0${`t${step} 0`.repeat(w/step-1)}V96H0z"/>`;
+const lid=n=>"lid"+(n+Math.floor(n/4))%4;   // moves on one more after every four, so a column doesn't end up all one color
+function jarArt(i){ const left=leftOver(i.qty,i.startQty);
+  return `<div class="jar"><svg viewBox="0 0 80 92" aria-hidden="true"><use href="#jarShape" class="glass"/>${left?`<g clip-path="url(#jarClip)">${wave(89-60*left,80,20)}</g>`:""}<use href="#jarShape" class="line"/><rect x="15.5" y="34" width="49" height="46" rx="4" class="label"/><rect x="11" y="6" width="58" height="15" rx="4.5" class="lid"/></svg>${art(foodId(i.name,i.category).replace(/^jar/,"spoonjar"))}</div>`; }
+function tubArt(p){ const left=leftOver(p.servings,p.startServings);
+  return `<div class="tub"><svg viewBox="0 0 128 96" aria-hidden="true"><use href="#tubShape" class="glass"/>${left?`<g clip-path="url(#tubClip)">${wave(92-62*left,128,32)}</g>`:""}<use href="#tubShape" class="line"/><rect x="33" y="30" width="62" height="56" rx="4" class="label"/><rect x="3" y="10" width="122" height="14" rx="5" class="lid"/></svg>${foodArt(p.name,p.category)}</div>`; }
 /* Approx grams per US cup (236.6 ml) for common uncooked/dry ingredients, so the app can
    convert volume<->weight by name (e.g. rice in cups vs a bag logged in lb). Most specific
    (longest) name match wins. Approximate cooking references; the manual field overrides these. */
@@ -830,7 +840,7 @@ function initChrome(){
 /* ---- keeping your place ----
    Android closes an app that's been in the background for a while, and MinKitchen also reloads
    itself for a new version. Either way it opens again where you were: the tab, searches, filters,
-   scrolling, timer, and open recipe or form with what was typed. Closing the app fully ends that,
+   scrolling, timer, and open recipe, jar, or form with what was typed. Closing the app fully ends that,
    and it opens on Prepped.
    A reload keeps the window's own storage, but Android can wipe that. So there's a second copy that
    isn't wiped, marked with this window's id. The id is also in the window's history, which comes
@@ -838,10 +848,10 @@ function initChrome(){
 const PLACE="minkitchen-place", CAME_BACK=(history.state||{}).place, PLACE_ID=CAME_BACK||WIN_ID;
 function savePlace(){
   if(!started) return;
-  const sheet=$("#sheet .sheet-scroll"), recipe=isOpen("#scrim")&&sheetRecipe?{...sheetRecipe,scroll:sheet.scrollTop}:null;
+  const sheet=$("#sheet .sheet-scroll"), recipe=isOpen("#scrim")&&sheetRecipe?{...sheetRecipe,scroll:sheet.scrollTop}:null, item=isOpen("#scrim")?sheetItem:null;
   const form=isOpen("#scrim")&&sheetForm?{...sheetForm,scroll:sheet.scrollTop,...typedForm(sheetForm.kind)}:null;
   const {iv,...timer}=TMR;
-  const text=JSON.stringify({id:PLACE_ID,tab:TAB,search,filters:FILT,scroll:window.scrollY,recipe,form,timer});
+  const text=JSON.stringify({id:PLACE_ID,tab:TAB,search,filters:FILT,scroll:window.scrollY,recipe,item,form,timer});
   try{ sessionStorage.setItem(PLACE,text); localStorage.setItem(PLACE,text); }catch(e){}
 }
 function restorePlace(){
@@ -854,6 +864,7 @@ function restorePlace(){
   Object.assign(search,p.search); Object.keys(FILT).forEach(t=>Object.assign(FILT[t],p.filters&&p.filters[t]));
   render();
   const recipe=p.recipe&&DB.recipes.some(r=>r.id===p.recipe.id); if(recipe) openRecipe(p.recipe.id,p.recipe.servings);
+  if(p.item) openItem(p.item);
   if(p.form) try{ reopenForm(p.form); }catch(e){ closeSheet(); }
   if(p.timer&&p.timer.total&&!onAndroid) resumeTimer(p.timer);
   const inSheet=recipe?p.recipe:p.form, sheet=$("#sheet .sheet-scroll"), scroll=()=>{ window.scrollTo(0,p.scroll); if(inSheet&&sheet) sheet.scrollTop=inSheet.scroll; };
@@ -891,7 +902,8 @@ function render(){
   document.body.dataset.tab=TAB;
   shownDay=today();
   $("#nav").querySelectorAll("button").forEach(b=>{ const on=b.dataset.tab===TAB; b.classList.toggle("active",on); on?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"); });
-  $("#fab").innerHTML=ICONS[TAB==="restock"?"copy":"plus"]+{prepped:"Add meal",inventory:"Add item",recipes:"Add recipe",restock:"Copy list"}[TAB];
+  const add={prepped:"Add meal",inventory:"Add item",recipes:"Add recipe",restock:"Copy list"}[TAB];
+  $("#fab").innerHTML=ICONS[TAB==="restock"?"copy":"plus"]+`<span>${add}</span>`; $("#fab").title=add; $("#fab").setAttribute("aria-label",add);
   ({prepped:renderPrepped, inventory:renderInventory, recipes:renderRecipes, restock:renderRestock}[TAB])($("#view"));
   enhanceSelects($("#view"));
 }
@@ -937,17 +949,17 @@ function renderPrepped(v){
     +ctl("prepLoc",[["All","All locations","Location"],...LOCATIONS.map(l=>[l,l])],F.loc)
     +ctl("prepSort",[["fresh","Sort: Freshness"],["amount","Sort: Amount"],["name","Sort: Name"],["category","Sort: Category"],["location","Sort: Location"]],F.sort)+dirBtn("prep")+`</div>`;
 
-  if(!items.length) h+=narrowed("prepped",F)?NO_MATCH():empty("pot","No prepped meals yet","Tap Add meal when you cook a batch.");
+  if(!items.length) h+=narrowed("prepped",F)?NO_MATCH():empty("pot","No prepped meals yet","Tap the + button when you cook a batch.");
   h+=items.length?`<div class="shelf">`:"";
-  items.forEach(p=>{
-    const st=levelStatus(p), bb=bestBy(p), n=num(p.servings), start=num(p.startServings);
-    h+=`<div class="card meal">
-      <div class="row1">${foodArt(p.name,p.category)}<div><div class="nm">${esc(p.name)}</div>
+  items.forEach((p,at)=>{
+    const bb=bestBy(p), n=num(p.servings), start=num(p.startServings);
+    h+=`<div class="card meal ${lid(at)}">${tubArt(p)}
+      <div><div class="nm">${esc(p.name)}</div>
         <div class="sub">${p.location?`<span>${esc(p.location)}</span>`:""}${p.category?`<span>${esc(p.category)}</span>`:""}${p.dateMade?`<span>made ${esc(shortDate(p.dateMade))}</span>`:""}${bb.text}</div>
         <div class="chips">${bb.chip}</div>
-        ${p.notes?`<div class="notes">${esc(p.notes)}</div>`:""}</div></div>
-      <div class="portion ${st.c}" style="--left:${leftOver(n,start)}"><button onclick="bumpPrep('${p.id}',-1)" aria-label="One fewer serving">&minus;</button><div class="bar">${n>0&&start>n?`${fmtQty(n)} of ${fmtQty(start)} left`:n>0?servStr(n):"All gone"}</div><button onclick="bumpPrep('${p.id}',1)" aria-label="One more serving">+</button></div>
-      <div class="cardactions"><button class="linkbtn" onclick="editPrep('${p.id}')">Edit</button><button class="linkbtn" onclick="del('prepped','${p.id}')">Delete</button></div>
+        ${p.notes?`<div class="notes">${esc(p.notes)}</div>`:""}</div>
+      <div class="ctl"><div class="portion"><button onclick="bumpPrep('${p.id}',-1)" aria-label="One fewer serving">&minus;</button><div class="bar">${n>0&&start>n?`${fmtQty(n)} of ${fmtQty(start)} left`:n>0?servStr(n):"All gone"}</div><button onclick="bumpPrep('${p.id}',1)" aria-label="One more serving">+</button></div>
+        <div class="cardactions"><button class="linkbtn" onclick="editPrep('${p.id}')">Edit</button><button class="linkbtn" onclick="del('prepped','${p.id}')">Delete</button></div></div>
     </div>`;
   });
   if(items.length) h+=`</div>`;
@@ -986,17 +998,13 @@ function renderInventory(v){
     +ctl("invLoc",[["All","All locations","Location"],...LOCATIONS.map(l=>[l,l])],F.loc)
     +ctl("invSort",[["name","Sort: Name"],["cat","Sort: Category"],["loc","Sort: Location"],["exp","Sort: Expiry"],["qty","Sort: Amount"]],F.sort)+dirBtn("inv")+`</div>`;
 
-  if(!items.length) h+=narrowed("inventory",F)?NO_MATCH():empty("jarred","No inventory yet","Tap Add item to start your list.");
-  h+=items.length?`<div class="panel">`:"";
-  items.forEach(i=>{
+  if(!items.length) h+=narrowed("inventory",F)?NO_MATCH():empty("jarred","No inventory yet","Tap the + button to start your list.");
+  h+=items.length?`<div class="jars">`:"";
+  items.forEach((i,at)=>{
+    itemLids[i.id]=lid(at);
     const st=levelStatus(i), bb=bestBy(i);
-    h+=`<div class="card item">${foodArt(i.name,i.category)}
-      <div><div class="nm">${esc(i.name)}</div>
-        <div class="sub">${i.category?`<span>${esc(i.category)}</span>`:""}${i.location?`<span>${esc(i.location)}</span>`:""}${packSub(i)}${i.dateIn?`<span>bought ${esc(shortDate(i.dateIn))}</span>`:""}${bb.text}</div>
-        <div class="chips">${st.t==="OK"?"":`<span class="chip ${st.c}">${STATUS[st.t]}</span>`}${bb.chip}</div>
-        ${i.notes?`<div class="notes">${esc(i.notes)}</div>`:""}</div>
-      <div class="stock ${st.c}" style="--left:${leftOver(i.qty,i.startQty)}">${esc(qtyStr(i))}<i></i></div>
-      <div class="cardactions">${num(i.qty)>0?`<button class="linkbtn" onclick="usedUp('${i.id}')">Used it all</button>`:""}<button class="linkbtn" onclick="editInv('${i.id}')">Edit</button><button class="linkbtn" onclick="del('inventory','${i.id}')">Delete</button></div>
+    h+=`<div class="card item ${lid(at)}" role="button" tabindex="0" onclick="openItem('${i.id}')">${jarArt(i)}
+      <div class="under"><div class="nm">${esc(i.name)}</div><div class="stock">${esc(qtyStr(i))}</div><div class="chips">${levelChip(st)}${bb.chip}</div></div>
     </div>`;
   });
   if(items.length) h+=`</div>`;
@@ -1004,7 +1012,19 @@ function renderInventory(v){
   bindSearch("invSearch","inventory");
   bindFilter("invCat","cat","inv"); bindFilter("invLoc","loc","inv"); bindSort("invSort","inv");
 }
-function usedUp(id){ const i=DB.inventory.find(x=>x.id===id); if(!i)return; i.qty=0; save(); render(); toast("Marked out. It's on your Restock list now."); }
+const levelChip=st=>st.t==="OK"?"":`<span class="chip ${st.c}">${STATUS[st.t]}</span>`;
+const itemLids={};   // so a jar keeps its lid when its details open
+/* Everything about one jar, with its buttons. */
+function openItem(id){
+  const i=DB.inventory.find(x=>x.id===id); if(!i) return;
+  const bb=bestBy(i), row=(label,value)=>value?`<div class="fact"><span>${label}</span><b>${value}</b></div>`:"";
+  openSheet(`<div class="rd-top ${itemLids[id]||""}">${jarArt(i)}<div><h3>${esc(i.name)}</h3><div class="sub"><span>${esc(qtyStr(i))}</span></div><div class="chips">${levelChip(levelStatus(i))}${bb.chip}</div></div></div>
+    ${row("Category",esc(i.category))}${row("Location",esc(i.location))}${row("Sizes",packSub(i))}${row("Bought",esc(fmtDate(i.dateIn)))}${row("Best by",esc(fmtDate(i.bestBy)))}
+    ${i.notes?`<div class="group-h">Notes</div><div class="rd-steps">${esc(i.notes)}</div>`:""}
+    <div class="btnrow">${num(i.qty)>0?`<button class="btn ghost" onclick="usedUp('${i.id}')">Used it all</button>`:""}<button class="btn primary" onclick="editInv('${i.id}')">Edit</button></div>
+    <div class="btnrow"><button class="btn danger" style="flex:1" onclick="del('inventory','${i.id}')">Delete</button></div>`,null,{item:i.id});
+}
+function usedUp(id){ const i=DB.inventory.find(x=>x.id===id); if(!i)return; i.qty=0; save(); closeSheet(); render(); toast("Marked out. It's on your Restock list now."); }
 function itemPacks(i){ if(Array.isArray(i.packs)&&i.packs.length) return i.packs.map(p=>({size:num(p.size),count:num(p.count)||1})).filter(p=>p.size>0); const e=num(i.each); if(e>0) return [{size:e,count:num(i.qty)/e}]; return []; }
 function packSub(i){ const ps=itemPacks(i); if(!ps.length) return ""; const u=i.unit||"", qty=num(i.qty), sum=ps.reduce((a,p)=>a+p.size*p.count,0), tol=Math.max(0.02,Math.abs(qty)*0.02);
   if(Math.abs(sum-qty)<=tol){ const terms=ps.map(p=>{ const r=Math.round(p.count); return (Math.abs(p.count-r)<0.02&&r>1)?(r+" \u00d7 "+fmtQty(p.size)+" "+u):(fmtQty(p.size)+" "+u); }); return "<span>"+esc(terms.join(" + ").trim())+"</span>"; }
@@ -1039,23 +1059,22 @@ function renderRecipes(v){
     +ctl("recCat",[["All","All categories","Category"],...REC_CATS.map(c=>[c,c])],F.cat)
     +ctl("recMake",[["All","All recipes"],["ready","Can make now"],["almost","Almost"]],F.make)
     +ctl("recSort",[["make","Sort: Best match"],["az","Sort: Name"],["cat","Sort: Category"]],F.sort)+dirBtn("rec")+`</div>`;
-  if(!list.length) h+=narrowed("recipes",F)?NO_MATCH():empty("book","No recipes yet","Tap Add recipe to save your first one.");
+  if(!list.length) h+=narrowed("recipes",F)?NO_MATCH():empty("book","No recipes yet","Tap the + button to save your first one.");
   let lastHdr=null, open=false;
-  list.forEach(({r,s})=>{
+  list.forEach(({r,s},at)=>{
     let hdr=null;
     if(F.sort==="make") hdr=RANK_LABEL[makeRank(s)];
     else if(F.sort==="cat") hdr=r.category||"Uncategorized";
-    if(hdr!==null && hdr!==lastHdr){ h+=`${open?"</div>":""}<div class="group-h">${esc(hdr)}</div><div class="shelf">`; lastHdr=hdr; open=true; }
-    else if(!open){ h+=`<div class="shelf">`; open=true; }
+    if(hdr!==null && hdr!==lastHdr){ h+=`${open?"</div>":""}<div class="group-h">${esc(hdr)}</div><div class="books">`; lastHdr=hdr; open=true; }
+    else if(!open){ h+=`<div class="books">`; open=true; }
     const line=s.need===0
       ? `<div class="missing">No ingredients added yet</div>`
       : s.missing.length
         ? `<div class="missing">Missing <b>${s.missing.map(esc).join(", ")}</b></div>`
         : `<div class="missing all">You have everything</div>`;
-    h+=`<div class="card recipe" role="button" tabindex="0" onclick="openRecipe('${r.id}')">
-      <div class="cover">${foodArt(r.name,r.category)}</div>
-      <div class="about"><div class="nm">${esc(r.name)}</div>
-      <div class="sub">${r.category?`<span>${esc(r.category)}</span>`:""}${r.servings?`<span>${servStr(r.servings)}</span>`:""}<span>${(n=>n+(n===1?" ingredient":" ingredients"))(recipeIngredientCount(r))}</span>${missingAmounts(r)?`<span class="needsamt">needs amounts</span>`:""}</div>
+    h+=`<div class="card recipe ${lid(at)}" role="button" tabindex="0" onclick="openRecipe('${r.id}')"><div class="book">${foodArt(r.name,r.category)}
+      <div class="nm">${esc(r.name)}</div>
+      <div class="sub">${r.category?`<span>${esc(r.category)}</span>`:""}${r.servings?`<span>${servStr(r.servings)}</span>`:""}<span>${(n=>n+(n===1?" ingredient":" ingredients"))(recipeIngredientCount(r))}</span>${missingAmounts(r)?`<span>needs amounts</span>`:""}</div>
       ${line}</div>
     </div>`;
   });
@@ -1277,19 +1296,19 @@ function renderRestock(v){
   const restock=low.length||showUnt;
   if(soon.length&&restock) h+=`<div class="cols">`;
   if(soon.length){
-    h+=`<div><div class="group-h">Use soon</div><div class="panel">`;
+    h+=`<div><div class="group-h">Use soon</div><div class="panel receipt">`;
     soon.forEach(x=>{ const it=x.item, isPrep=x.kind==="prep";
       const when = x.dd<0 ? `Expired ${esc(shortDate(it.bestBy))}` : x.dd===0 ? "Today" : x.dd===1 ? "Tomorrow" : `${x.dd} days`;
       h+=`<div class="card soon" onclick="${isPrep?'editPrep':'editInv'}('${it.id}')" role="button" tabindex="0" title="Tap to edit">${foodArt(it.name,it.category)}<div><div class="nm">${esc(it.name)}</div>
-        <div class="sub"><span>${isPrep?"Prepped":"Inventory"}</span><span>${isPrep?servStr(it.servings):`have ${esc(qtyStr(it))}`}</span>${it.location?`<span>${esc(it.location)}</span>`:""}</div></div><span class="chip ${x.dd<0?'out':'low'}">${when}</span></div>`; });
+        <div class="sub"><span>${isPrep?"Prepped":"Inventory"}</span><span>${isPrep?servStr(it.servings):`have ${esc(qtyStr(it))}`}</span>${it.location?`<span>${esc(it.location)}</span>`:""}</div></div><span class="chip ${x.dd<0?'exp':'low'}">${when}</span></div>`; });
     h+=`</div></div>`;
   }
   if(!low.length && !showUnt && !soon.length) h+= F.status==="SOON" && !norm(search.restock) && F.loc==="All" ? empty("cart","Nothing expiring soon","Nothing in Inventory or Prepped expires in the next "+SOON_DAYS+" days.") : narrowed("restock",F) ? NO_MATCH() : empty("cart","All stocked up","Nothing is low or out, and nothing is expiring soon.");
   if(restock) h+=`<div>`;
-  if(low.length) h+=(soon.length?`<div class="group-h">Restock</div>`:"")+`<div class="panel">`+low.map(i=>{ const st=restockStatus(i);
+  if(low.length) h+=(soon.length?`<div class="group-h">Restock</div>`:"")+`<div class="panel receipt">`+low.map(i=>{ const st=restockStatus(i);
     return `<div class="card">${foodArt(i.name,i.category)}<div><div class="nm">${esc(i.name)}</div>
-      <div class="sub"><span>have ${esc(qtyStr(i))}</span>${isExpired(i)?`<span class="ingexp">expired ${esc(shortDate(i.bestBy))}</span>`:""}${i.category?`<span>${esc(i.category)}</span>`:""}${i.location?`<span>${esc(i.location)}</span>`:""}</div></div><span class="chip ${st.c}">${STATUS[st.t]}</span></div>`; }).join("")+`</div>`;
-  if(showUnt) h+=`<div class="group-h">Needed by recipes</div><div class="panel">`+unt.map(n=>`<div class="card">${foodArt(n)}<div class="nm">${esc(n)}</div><span class="chip out">Missing</span></div>`).join("")+`</div>`;
+      <div class="sub"><span>have ${esc(qtyStr(i))}</span>${isExpired(i)?`<span class="ingexp">expired ${esc(shortDate(i.bestBy))}</span>`:""}${i.category?`<span>${esc(i.category)}</span>`:""}${i.location?`<span>${esc(i.location)}</span>`:""}</div></div><span class="chip ${st.t==="EXPIRED"?"exp":st.c}">${STATUS[st.t]}</span></div>`; }).join("")+`</div>`;
+  if(showUnt) h+=`<div class="group-h">Needed by recipes</div><div class="panel receipt">`+unt.map(n=>`<div class="card">${foodArt(n)}<div class="nm">${esc(n)}</div><span class="chip out">Missing</span></div>`).join("")+`</div>`;
   if(restock) h+=`</div>`;
   if(soon.length&&restock) h+=`</div>`;
   setView(v,h);
@@ -1534,11 +1553,11 @@ window.addEventListener("popstate",()=>{
 });
 let sheetGuard=null;
 let sheetSnap=null;
-let sheetRecipe=null, sheetForm=null;   // the recipe being read or the form being filled in, if that's what is open
+let sheetRecipe=null, sheetItem=null, sheetForm=null;   // the recipe or jar being read or the form being filled in, if that's what is open
 function sheetState(){ return JSON.stringify([...$("#sheet").querySelectorAll("input,select,textarea")].map(e=>e.type==="checkbox"?e.checked:e.value)); }
 function openSheet(html,guard,opts){ opts=opts||{};
   const wasOpen=$("#scrim").classList.contains("show"), old=$("#sheet .sheet-scroll"), top=(opts.keepScroll&&wasOpen&&old)?old.scrollTop:0;
-  sheetGuard=guard||null; sheetRecipe=opts.recipe||null; sheetForm=opts.form||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show"); layers();
+  sheetGuard=guard||null; sheetRecipe=opts.recipe||null; sheetItem=opts.item||null; sheetForm=opts.form||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show"); layers();
   const h3=$("#sheet h3"); if(h3) $("#sheet").setAttribute("aria-label",h3.textContent);
   if(top) $("#sheet .sheet-scroll").scrollTop=top;
   sheetSnap=(guard&&!opts.alwaysAsk)?sheetState():null; }

@@ -1,12 +1,13 @@
 // Always loads the newest files, and keeps a copy of each one for when there's no connection
 // (or a very slow one). The kitchen itself is never in here: Kitchen.js looks after that.
-const FILES = ['./', 'Kitchen.css', 'Kitchen.js', 'QR Code.js', 'Food.svg', 'Vollkorn.woff2', 'Hanken Grotesk.woff2',
+const FILES = ['./', 'Kitchen.css', 'Kitchen.js', 'QR Code.js', 'Food.svg', 'Sansita.woff2', 'Hanken Grotesk.woff2',
   'Manifest.json', 'Icon-192.png', 'Icon-512.png'];
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(caches.open('minkitchen').then((saved) => saved.addAll(FILES.map((f) => new Request(f, { cache: 'no-cache' })))));
 });
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (event) => event.waitUntil(Promise.all([self.clients.claim(),
+  caches.open('minkitchen').then((saved) => saved.delete('Vollkorn.woff2'))])));
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
