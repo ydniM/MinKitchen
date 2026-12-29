@@ -29,5 +29,6 @@ Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, 
 - `Food.svg`: outlines are `currentColor` and fills come from a few soft tints, so a new drawing should use those. A food whose picture is a jar needs a `spoonjar` twin for its label.
 - Each jar and book draws its shelf far past its right side and the list cuts it off, so shelves reach across with any number in a row.
 - Icon: a pantry jar with a carrot label. The one in index.html switches to a plain jar at 16 px. `Icon-Maskable.png` fills the square for Android.
+  Installed apps only notice a new icon when its address changes (Chrome 144), so raise `?v=` in Manifest.json with every icon change.
 - Scrollbars are the browser's own, styled in CSS. Never script them.
 - Tests: `python "Tests/Run Tests.py"`. They use a stand-in for GitHub at the real addresses, with made-up food. Never test on the real kitchen. Add a check for every fix.
