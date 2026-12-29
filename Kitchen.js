@@ -178,8 +178,8 @@ const CAT_ART={
 function foodId(name,cat){ const n=norm(name).normalize("NFD").replace(/[\u0300-\u036f]/g,""), hit=FOOD_WORDS.find(([,re])=>re.test(n)); return hit?hit[0]:CAT_ART[cat]||"plate"; }
 const foodArt=(name,cat)=>art(foodId(name,cat));
 const STATUS={OUT:"Out",LOW:"Low",EXPIRED:"Expired"};
-/* "Dec 30", with the year only when it isn't this one. */
-function shortDate(iso){ return fmtDate(iso).replace(", "+new Date().getFullYear(),""); }
+/* "Dec 30", with the year only when it's another year and more than six months away. */
+function shortDate(iso){ return fmtDate(iso).replace(Math.abs(daysUntil(iso))<183?/, \d{4}$/:", "+new Date().getFullYear(),""); }
 /* The best-by date: bold when it's close, a red label when it's past, plain text otherwise. */
 function bestBy(item){ const fr=freshness(item.bestBy); if(!fr) return {text:"",chip:""};
   const dd=daysUntil(item.bestBy), d=esc(shortDate(item.bestBy));
@@ -205,20 +205,20 @@ const DENSITY_G_PER_CUP = [
   ["kosher salt",240],["sea salt",250],["table salt",273],["salt",273],
   ["rolled oats",90],["oats",90],["quinoa",170],["couscous",175],["semolina",167],["cornmeal",160],
   ["corn starch",128],["cornstarch",128],["baking soda",220],["baking powder",220],["cocoa",85],
-  ["red lentils",200],["green lentils",192],["lentils",192],["dal",192],["chickpeas",200],["chana",200],["black beans",190],["beans",190],
+  ["red lentils",200],["green lentils",192],["lentils",192],["dal",192],["chickpeas",200],["chana",200],["black beans",190],["green beans",110],["beans",190],
   ["panko",60],["breadcrumbs",108],["shredded coconut",80],
   ["honey",340],["maple syrup",322],["peanut butter",258],
   ["butter",227],["ghee",208],["olive oil",216],["avocado oil",216],["coconut oil",218],["vegetable oil",218],["oil",216],["buttermilk",245],["rice vinegar",239],["vinegar",239],["soy sauce",255],["broth",240],["stock",240],
-  ["coconut milk",240],["milk",240],["yogurt",245],["water",236],["heavy cream",238],["cream",238],
+  ["coconut milk",240],["coconut water",240],["milk",240],["yogurt",245],["water",236],["heavy cream",238],["cream",238],
   ["cashews",130],["cashew",130],["almonds",143],["walnuts",117],["pecans",99],["peanuts",146],["pine nuts",135],["pistachios",123],["nuts",130],
   ["raisins",145],["dates",147],["cranberries",120],["shredded cheese",113],["parmesan",100],["frozen peas",140],["peas",140],["corn",165],["chocolate chips",170],["sesame seeds",144],["flaxseed",168],["chia",163],
-  ["garam masala",108],["chili powder",112],["kashmiri chili",95],["red chili",95],["chilli",95],["cumin",100],["coriander",78],["turmeric",130],["paprika",108],["cinnamon",125],["cardamom",90],["cloves",96],["clove",96],["mustard",150],["fennel",90],["black pepper",118],["nutmeg",112],["bay leaf",18],["asafoetida",120],["hing",120],["kasuri methi",30],["methi",30],["fenugreek",120],["curry leaves",20],["ground ginger",84],["cayenne",112],["spice",100],
+  ["garam masala",108],["chili powder",112],["kashmiri chili",95],["red chili",95],["chilli",95],["cumin",100],["coriander",78],["turmeric",130],["paprika",108],["cinnamon",125],["cardamom",90],["cloves",96],["clove",96],["mustard",150],["fennel",90],["black pepper",118],["peppercorn",118],["nutmeg",112],["bay leaf",18],["asafoetida",120],["hing",120],["kasuri methi",30],["methi",30],["fenugreek",120],["curry leaves",20],["ground ginger",84],["cayenne",112],["spice",100],
 ];
-function autoDensity(name){ const n=norm(name); if(!n) return null;
-  let best=null,len=-1;
-  for(const [k,gpc] of DENSITY_G_PER_CUP){ if(n.includes(k)&&k.length>len){best=gpc;len=k.length;} }
-  if(best!=null) return best/236.588;
-  return null; }
+/* The row whose name is the longest one in `name`, as whole words: "oil" isn't in "boiled eggs". */
+function bestRow(rows,name){ const n=norm(name); let best=null;
+  for(const row of rows) if(n.includes(row[0])&&(!best||row[0].length>best[0].length)&&new RegExp("(^|[^a-z])"+row[0]+"(s|es)?([^a-z]|$)").test(n)) best=row;
+  return best; }
+function autoDensity(name){ const row=bestRow(DENSITY_G_PER_CUP,name); return row?row[1]/236.588:null; }
 /* tab, label, line icon (24 by 24) */
 const NAV=[
   ["prepped","Prepped",'<path d="M3 11h18a9 9 0 0 1-18 0z"/><path d="M9 7.5c-1.2-1.4 1.2-2.6 0-4M15 7.5c-1.2-1.4 1.2-2.6 0-4"/>'],
@@ -353,7 +353,7 @@ function ensureIds(d=DB){
 /* Puts the changes between `base` and `mine` on top of `theirs`, field by field. When both
    devices changed the same thing, this one's version stays and a message shows the other's
    (a recipe is kept twice). Something deleted on one device but changed on the other is kept. */
-const TOGETHER={inventory:["qty","unit","startQty","alertAt"],prepped:["servings","startServings"],recipes:[]};
+const TOGETHER={inventory:["qty","unit","startQty","alertAt","packs","each"],prepped:["servings","startServings"],recipes:[]};
 function merge(base,mine,theirs){
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b), out={...theirs};
   KINDS.forEach(k=>{
@@ -544,7 +544,13 @@ function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(
 const $=(s,r=document)=>r.querySelector(s);
 const norm=s=>(s||"").toString().trim().toLowerCase();
 const num=v=>{ const n=parseFloat(v); return isNaN(n)?0:n; };
-function qtyStr(i){ const u=i.unit&&i.unit!=="count"?" "+i.unit:""; return fmtQty(i.qty)+u; }   // "2 lb", "3" (not "3 count")
+const PLURAL={cup:"cups",can:"cans",jar:"jars",bag:"bags",box:"boxes",bunch:"bunches",package:"packages",bottle:"bottles"};
+/* "2 lb", "1 can", "3 cans", and "3" (not "3 count") */
+function amountStr(n,unit){ const u=normUnit(unit), word=PLURAL[u]?(num(n)>1||num(n)===0?PLURAL[u]:u):unit&&unit!=="count"?unit:""; return fmtQty(n)+(word?" "+word:""); }
+const qtyStr=i=>amountStr(i.qty,i.unit);
+/* The same for a recipe's own words, so "2 can" and a halved "1 cans" read right. */
+function tidyAmount(s){ const m=(s||"").match(/^(.*\d)\s+([a-z]+)$/i), n=m&&parseAmt(m[1].split(/-|\u2013|to/).pop()); if(!n||n.n==null||!(PLURAL[normUnit(m[2])]||m[2]==="count")) return s;
+  return m[1]+amountStr(n.n,m[2]).replace(/^[\d.]+/,""); }
 function servStr(n){ n=num(n); return fmtQty(n)+" "+(n===1?"serving":"servings"); }
 function daysUntil(dateStr){ if(!dateStr) return null; const d=new Date(dateStr+"T00:00:00"); if(isNaN(d)) return null;
   const t=new Date(); t.setHours(0,0,0,0); return Math.round((d-t)/86400000); }
@@ -571,7 +577,13 @@ function guessCategory(name){
   const n=norm(name); const has=(...ws)=>ws.some(w=>n.includes(w));
   const word=(...ws)=>ws.some(w=>new RegExp("(^|[^a-z])"+w+"s?([^a-z]|$)").test(n));   // whole words: "tea" isn't in "steak"
   if(has("lemon juice","lime juice")) return "Sauce/Condiment";
-  if(has("butternut","sugar snap","eggplant")) return "Vegetable";
+  if(has("butternut","sugar snap","eggplant","bell pepper","cherry tomato","grape tomato") || has("green bean","string bean","bean sprout")&&!has("canned","can of")) return "Vegetable";
+  if(has("donut","doughnut","popcorn","jelly bean","licorice","candy")) return "Other";
+  if(has("almond milk","cashew milk","half and half","half & half")) return "Dairy";
+  if(has("cream of tartar")) return "Baking";
+  if(word("soup")) return "Canned & Jarred";
+  if(has("noodle") || word("bun","bagel","naan","pita")) return "Grain/Starch";
+  if(/ oil$/.test(n)&&!/ in .*oil$/.test(n)) return "Oils & Fats";
   if(has("ice cream","popsicle")) return "Frozen";
   if(word("coffee","tea")) return "Beverage";
   if(has("yogurt")) return "Dairy";
@@ -581,15 +593,15 @@ function guessCategory(name){
   if(has("flour","sugar","baking soda","baking powder","corn starch","cornstarch","yeast","cocoa powder","vanilla","molasses","powdered","icing","sprinkles","food coloring","milk powder","condensed milk","chocolate chip","brown sugar")) return "Baking";
   if(has("ground ginger","garlic powder","onion powder","ginger powder","pepper flakes","chili flakes","chilli flakes","salt","black pepper","peppercorn","cumin","paprika","turmeric","coriander","masala","curry powder","chili powder","cinnamon","oregano","basil","thyme","rosemary","bay leaf","fenugreek","cardamom","clove","nutmeg","garam","seasoning","spice","dried ")) return "Herbs & Spices";
   if(has("canned","can of","jar of","crushed tomato","tomato paste","tomato sauce","beans","chickpea","coconut milk","broth","stock","kimchi","olives","pickle")) return "Canned & Jarred";
-  if(has("sauce","ketchup","mustard","mayo","mayonnaise","sriracha","aioli","soy sauce","fish sauce","worcestershire","vinegar","salsa","dressing","hoisin","teriyaki","gochujang","relish","syrup")) return "Sauce/Condiment";
+  if(has("sauce","ketchup","mustard","mayo","mayonnaise","sriracha","aioli","soy sauce","fish sauce","worcestershire","vinegar","salsa","dressing","hoisin","teriyaki","gochujang","relish","syrup","tahini")) return "Sauce/Condiment";
   if(has("milk","cheese","cream","paneer","kefir")) return "Dairy";
   if(has("cocoa","chocolate")) return "Baking";
   if(has("chicken","beef","pork","turkey","lamb","bacon","sausage","tofu","tempeh","salmon","tuna","shrimp","seitan","steak","ground ") || word("ham") || /(^|[^a-z])eggs?([^a-z]|$)/.test(n)) return "Protein";
   if(has("frozen")) return "Frozen";
   if(has("juice","soda","shake","kombucha","lemonade","sparkling") || word("cola","beer","wine")) return "Beverage";
   if(has("rice","pasta","noodle","quinoa","bread","oats","oatmeal","tortilla","couscous","barley","cereal","cracker","potato")) return "Grain/Starch";
-  if(has("apple","banana","berry","berries","grape","orange","mango","lemon","lime","peach","pear","melon","pineapple","fruit")) return "Fruit";
-  if(has("onion","pepper","carrot","zucchini","broccoli","spinach","lettuce","tomato","cucumber","garlic","ginger","celery","mushroom","cabbage","kale","cauliflower","corn","peas","sprout","veggie","vegetable")) return "Vegetable";
+  if(has("apple","banana","berry","berries","grape","orange","mango","lemon","lime","peach","pear","melon","pineapple","fruit","avocado","kiwi","cherries") || word("plum","date","fig")) return "Fruit";
+  if(has("onion","pepper","carrot","zucchini","broccoli","spinach","lettuce","tomato","cucumber","garlic","ginger","celery","mushroom","cabbage","kale","cauliflower","corn","peas","sprout","veggie","vegetable","squash","pumpkin","asparagus","radish") || word("beet")) return "Vegetable";
   return "";
 }
 function guessLocation(cat,name){
@@ -626,14 +638,14 @@ function amtHint(){ const el=document.getElementById("i_amthint"); if(!el) retur
   document.querySelectorAll("#packList .unitghost").forEach(function(g){ g.textContent=u; });
   let sum=0, lines=0, multi=false;
   document.querySelectorAll("#packList .packrow").forEach(function(row){ const sz=num((row.querySelector(".pk-size")||{}).value), c=num((row.querySelector(".pk-count")||{}).value)||1; if(sz>0){ sum+=sz*c; lines++; if(c>1) multi=true; } });
-  el.textContent=(sum>0 && (lines>1||multi))?("= "+fmtQty(sum)+" "+(u||"")+" total").trim():"";
+  el.textContent=(sum>0 && (lines>1||multi))?"= "+amountStr(sum,u)+" total":"";
 }
 /* Parse a recipe amount like "1.5 rice-cups" or "2 lb" into {n, unit}. */
-const UNI_FRAC={"\u00bd":"1/2","\u00bc":"1/4","\u00be":"3/4","\u2153":"1/3","\u2154":"2/3","\u215b":"1/8","\u2155":"1/5"};
+const UNI_FRAC={"\u00bd":"1/2","\u00bc":"1/4","\u00be":"3/4","\u2153":"1/3","\u2154":"2/3","\u215b":"1/8","\u215c":"3/8","\u215d":"5/8","\u215e":"7/8","\u2155":"1/5","\u2156":"2/5","\u2157":"3/5","\u2158":"4/5","\u2159":"1/6","\u215a":"5/6"};
 const AMOUNT=/^\s*(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)/;
 /* "2", "1.5", "1/2" or "1 1/2" as a number. */
 function readNum(t){ const v=t.trim().replace(",",".").split(/\s+/).reduce((sum,x)=>{ const [a,b]=x.split("/"); return sum+(b?parseFloat(a)/parseFloat(b):parseFloat(a)); },0); return isFinite(v)?v:null; }
-function plainFractions(s){ return String(s).replace(/[\u00bd\u00bc\u00be\u2153\u2154\u215b\u2155]/g,c=>" "+UNI_FRAC[c]+" ").replace(/\s+/g," ").trim(); }
+function plainFractions(s){ return String(s).replace(/(\d),(\d{3})(?!\d)/g,"$1$2").replace(/[\u00bc-\u00be\u2153-\u215e]/g,c=>" "+UNI_FRAC[c]+" ").replace(/\s+/g," ").trim(); }
 function parseAmt(s){ if(!s) return null; const t=plainFractions(s), m=t.match(AMOUNT); if(!m) return null;
   return {n:readNum(m[1]), unit:t.slice(m[0].length).trim().toLowerCase()}; }
 function normUnit(u){ u=(u||"").toLowerCase().trim(); if(/^fl\.?\s*oz|fluid ounce/.test(u)) return "floz"; u=u.replace(/(x|ch)es$/,"$1").replace(/s$/,""); const map={liter:"l",litre:"l",kilogram:"kg",kilo:"kg",each:"count",piece:"count",whole:"count",tablespoon:"tbsp",teaspoon:"tsp",pound:"lb",lbs:"lb",ounce:"oz",gram:"g",gramme:"g",milliliter:"ml",millilitre:"ml"}; return map[u]||u; }
@@ -679,7 +691,7 @@ function showAmount(a,factor){
   let s=scaleAmount(a.amount,factor);
   const p=parseAmt(a.amount);
   if(p && p.n!=null && !(p.unit && p.unit.trim())){ const inv=invByName(a.name); if(inv && inv.unit) s=s+" "+inv.unit; }
-  return s;
+  return tidyAmount(s);
 }
 /* convert a qty+unit to a comparable base; weights->grams, volumes->ml, else keyed by the unit itself */
 function toBase(q,unit){
@@ -717,7 +729,7 @@ const NUTR=[
  ["salmon",208,20,0,13,0,0,3,59],["tuna",132,28,0,1,0,0,0.3,45],["shrimp",99,24,0.2,0.3,0,0,0.1,111],["fish",140,20,0,6,0,0,1.5,60],
  ["tofu",76,8,1.9,4.8,0.9,0.6,0.7,7],["paneer",265,18,1.2,21,0,1.2,13,18],["egg",155,13,1.1,11,0,1.1,3.3,124],["eggplant",25,1,6,0.2,3,3.5,0,2],
  ["chicken broth",6,0.6,0.4,0.2,0,0.2,0.1,350],["chicken stock",15,2,1.2,0.5,0,0.5,0.1,300],["beef broth",7,1.1,0.1,0.2,0,0,0.1,350],["beef stock",13,2,1,0.4,0,0.5,0.1,300],["vegetable broth",5,0.2,1,0.1,0,0.5,0,300],["vegetable stock",5,0.2,1,0.1,0,0.5,0,300],["bone broth",15,3,0.2,0.2,0,0,0.1,150],["broth",6,0.6,0.5,0.2,0,0.2,0.1,350],["stock",12,1.5,1,0.4,0,0.5,0.1,300],
- ["red lentils",352,24,63,1,11,2,0.1,6],["lentils",352,24,63,1,11,2,0.1,6],["dal",352,24,63,1,11,2,0.1,6],["chickpeas",378,20,63,6,12,11,0.6,24],["chana",378,20,63,6,12,11,0.6,24],["black beans",341,21,63,1.4,15,2,0.1,5],["beans",333,21,60,1.2,15,2,0.1,5],
+ ["red lentils",352,24,63,1,11,2,0.1,6],["lentils",352,24,63,1,11,2,0.1,6],["dal",352,24,63,1,11,2,0.1,6],["green beans",31,1.8,7,0.2,2.7,3.3,0.1,6],["butternut squash",45,1,12,0.1,2,2.2,0,4],["chickpeas",378,20,63,6,12,11,0.6,24],["chana",378,20,63,6,12,11,0.6,24],["black beans",341,21,63,1.4,15,2,0.1,5],["beans",333,21,60,1.2,15,2,0.1,5],
  ["basmati rice",356,7,79,0.9,1.3,0.1,0.2,5],["jasmine rice",356,7,80,0.6,1.3,0.1,0.2,5],["brown rice",362,7,76,2.7,3.5,0.7,0.5,5],["rice",358,7,79,0.9,1.3,0.1,0.2,5],
  ["pasta",371,13,75,1.5,3,2.7,0.3,6],["noodles",360,12,72,2,3,1,0.4,6],["bread",265,9,49,3.2,2.7,5,0.7,491],["all-purpose flour",364,10,76,1,2.7,0.3,0.2,2],["chickpea flour",387,22,58,7,11,3,0.7,64],["besan",387,22,58,7,11,3,0.7,64],["flour",364,10,76,1,2.7,0.3,0.2,2],
  ["rolled oats",389,17,66,7,10,1,1.2,2],["oats",389,17,66,7,10,1,1.2,2],["quinoa",368,14,64,6,7,0,0.7,5],["couscous",376,13,77,0.6,5,0,0.1,10],["cornmeal",370,7,79,1.7,7,0.6,0.2,35],["corn starch",381,0.3,91,0.1,1,0,0,9],["cornstarch",381,0.3,91,0.1,1,0,0,9],["breadcrumbs",395,13,72,5,4,6,1,700],["panko",370,12,73,3,3,3,0.5,600],["tortilla",310,8,52,8,3,1,2,600],
@@ -726,7 +738,7 @@ const NUTR=[
  ["onion",40,1.1,9,0.1,1.7,4.2,0,4],["garlic",149,6,33,0.5,2.1,1,0.1,17],["ginger",80,1.8,18,0.8,2,1.7,0.2,13],["tomato paste",82,4.3,19,0.5,2.9,12,0.1,59],["crushed tomatoes",32,1.6,7,0.3,1.9,4,0,130],["tomato",18,0.9,3.9,0.2,1.2,2.6,0,5],["carrot",41,0.9,10,0.2,2.8,4.7,0,69],["bell pepper",26,1,6,0.3,2.1,4.2,0.1,4],["peppers & onions",35,1,7,0.2,2,4,0,5],["pepper",26,1,6,0.3,2.1,4.2,0,4],["zucchini",17,1.2,3.1,0.3,1,2.5,0.1,8],["spinach",23,2.9,3.6,0.4,2.2,0.4,0.1,79],["mushroom",22,3.1,3.3,0.3,1,2,0,5],["broccoli",34,2.8,7,0.4,2.6,1.7,0,33],["cilantro",23,2,4,0.5,2.8,0.9,0,46],["parsley",36,3,6,0.8,3.3,0.9,0.1,56],["potato",77,2,17,0.1,2.2,0.8,0,6],
  ["sugar",387,0,100,0,0,100,0,1],["brown sugar",380,0,98,0,0,97,0,28],["powdered sugar",389,0,100,0,0,100,0,2],["honey",304,0.3,82,0,0.2,82,0,4],["maple syrup",260,0,67,0,0,60,0,12],
  ["buttermilk",40,3.3,4.8,0.9,0,4.8,0.5,105],["rice vinegar",18,0,0.9,0,0,0.4,0,5],["soy sauce",53,8,5,0.6,0.8,0.4,0,5493],["oyster sauce",51,2,11,0.3,0.3,9,0,2733],["fish sauce",35,5,4,0,0,4,0,7851],["sriracha",93,2,19,1,1,15,0,2124],["ketchup",101,1,27,0.1,0.3,22,0,907],["mayonnaise",680,1,0.6,75,0,0.6,11,635],["mayo",680,1,0.6,75,0,0.6,11,635],["vinegar",18,0,0.9,0,0,0.4,0,5],["lemon juice",22,0.4,6.9,0.2,0.3,2.5,0,1],["lime juice",25,0.4,8.4,0.1,0.4,1.7,0,1],
- ["japanese curry",470,6,45,29,3,12,14,2000],["curry paste",150,3,10,11,3,6,9,1500],["curry powder",325,14,56,14,33,3,2,52],["coconut",354,3.3,15,33,9,6,30,20],
+ ["japanese curry",470,6,45,29,3,12,14,2000],["curry paste",150,3,10,11,3,6,9,1500],["curry powder",325,14,56,14,33,3,2,52],["coconut water",19,0.7,3.7,0.2,1.1,2.6,0.2,105],["coconut",354,3.3,15,33,9,6,30,20],
  ["peanut butter",588,25,20,50,6,9,10,152],["almond flour",571,21,20,50,11,4,3.8,1],["cashews",553,18,30,44,3.3,6,8,12],["cashew",553,18,30,44,3.3,6,8,12],["flaxseed",534,18,29,42,27,1.5,3.7,30],
  ["baking soda",0,0,0,0,0,0,0,27360],["baking powder",53,0,28,0,0.2,0,0,10600],["salt",0,0,0,0,0,0,0,38758],["water",0,0,0,0,0,0,0,0],["msg",0,0,0,0,0,0,0,12000],["vanilla",288,0.1,13,0.1,0,13,0,9],
  ["cocoa",228,20,58,14,37,1.8,8,21],
@@ -735,15 +747,14 @@ const NUTR=[
  ["ground cumin",375,18,44,22,11,2,1.5,168],["cumin",375,18,44,22,11,2,1.5,168],["ground coriander",298,12,55,18,42,0,1,35],["coriander",298,12,55,18,42,0,1,35],
  ["turmeric",312,10,67,3,22,3,1,27],["paprika",282,14,54,13,35,10,2,68],["cinnamon",247,4,81,1.2,53,2,0.3,10],["cardamom",311,11,68,7,28,0,1,18],
  ["cloves",274,6,66,13,34,2,4,277],["clove",274,6,66,13,34,2,4,277],["mustard seed",508,26,28,36,12,7,2,13],["mustard",508,26,28,36,12,7,2,13],["fennel",345,16,52,15,40,0,1,88],
- ["black pepper",251,10,64,3,25,0,1,20],["nutmeg",525,6,49,36,21,28,25,16],["bay leaf",313,8,75,8,26,0,2,23],["asafoetida",297,4,68,1,4,0,0,50],["hing",297,4,68,1,4,0,0,50],["curry leaves",108,6,19,1,6,0,0,50],["ground ginger",335,9,72,4,14,3,2,27]
+ ["black pepper",251,10,64,3,25,0,1,20],["peppercorn",251,10,64,3,25,0,1,20],["nutmeg",525,6,49,36,21,28,25,16],["bay leaf",313,8,75,8,26,0,2,23],["asafoetida",297,4,68,1,4,0,0,50],["hing",297,4,68,1,4,0,0,50],["curry leaves",108,6,19,1,6,0,0,50],["ground ginger",335,9,72,4,14,3,2,27]
 ];
-function nutrFor(name){ const n=norm(name);
-  let best=null,len=-1; for(const row of NUTR){ if(n.includes(row[0])&&row[0].length>len){best=row;len=row[0].length;} }
+function nutrFor(name){ const best=bestRow(NUTR,name);
   if(best) return {kcal:best[1],p:best[2],c:best[3],f:best[4],fiber:best[5],sugar:best[6],satfat:best[7],sodium:best[8]};
   return null; }
 /* per-item grams for common countable ingredients */
 const PERCOUNT=[["chicken breast",170],["chicken thigh",90],["egg",50],["onion",110],["garlic clove",5],["clove",5],["garlic",5],["tomato",120],["potato",170],["carrot",60],["lemon",100],["lime",67],["banana",118],["apple",180],["bell pepper",120],["pepper",120],["jalapeno",15],["chili",15],["green onion",15],["scallion",15],["mushroom",18],["zucchini",200],["cucumber",300],["avocado",150],["slice",30],["shallot",40],["celery stalk",40],["celery",40],["sweet potato",130],["red onion",110],["orange",130],["cherry tomato",17],["egg white",33],["egg yolk",17],["bacon",15],["sausage",40],["tortilla",30],["corn",100],["leek",90],["eggplant",250],["radish",5],["drumstick",90],["chicken wing",30],["strawberry",12],["date",8],["olive",4],["serrano",6],["thai chili",5],["kiwi",75],["pear",180],["peach",150],["plum",65],["fig",50]];
-function perCount(name){ const n=norm(name); let best=null,len=-1; for(const row of PERCOUNT){ if(n.includes(row[0])&&row[0].length>len){best=row[1];len=row[0].length;} } return best; }
+function perCount(name){ const row=bestRow(PERCOUNT,name); return row?row[1]:null; }
 function gramsOf(name,amount){
   const p=parseAmt(amount); if(!p||p.n==null) return null;
   const inv=invByName(name), unit=p.unit||(inv&&inv.unit)||"", A=toBase(p.n,unit);   // no unit: the inventory item's, as shown
@@ -897,8 +908,17 @@ function reopenForm(f){
     e.value=was.value; if(was.userset) e.dataset.userset=was.userset; if(e.__setLabel) e.__setLabel(); });
   if(f.kind==="inv"){ updateConvHint(); amtHint(); }
 }
+/* Redrawing a list or a form replaces the button that was just used. This finds its new copy, so the
+   keyboard can keep going from there. */
+function focusMark(root){ const e=document.activeElement; if(!e||e===root||!root.contains(e)) return ()=>{};
+  const list=e.nextElementSibling, id=e.id||(e.matches(".csel")&&list?list.id:""), click=e.getAttribute("onclick"), label=e.getAttribute("aria-label");
+  return ()=>{ if(root.contains(document.activeElement)&&document.activeElement!==root) return;
+    const all=[...root.querySelectorAll("button,input,select,textarea,[tabindex]")], el=id&&document.getElementById(id);
+    const to=(el&&el.matches("select")?el.previousElementSibling:el)||click&&all.find(x=>x.getAttribute("onclick")===click)||root.id==="sheet"&&label&&all.find(x=>x.getAttribute("aria-label")===label);
+    if(to&&root.contains(to)) to.focus({preventScroll:true}); }; }
 let shownDay="";   // the day the freshness dates on screen were worked out for
 function render(){
+  const refocus=focusMark($("#view"));
   document.body.dataset.tab=TAB;
   shownDay=today();
   $("#nav").querySelectorAll("button").forEach(b=>{ const on=b.dataset.tab===TAB; b.classList.toggle("active",on); on?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"); });
@@ -906,6 +926,7 @@ function render(){
   $("#fab").innerHTML=ICONS[TAB==="restock"?"copy":"plus"]+`<span>${add}</span>`; $("#fab").title=add; $("#fab").setAttribute("aria-label",add);
   ({prepped:renderPrepped, inventory:renderInventory, recipes:renderRecipes, restock:renderRestock}[TAB])($("#view"));
   enhanceSelects($("#view"));
+  refocus();
 }
 const NO_MATCH=()=>empty("plate","Nothing matches","Try a different search or filter.");
 function empty(iconName,title,sub){ return `<div class="empty">${art(iconName)}<div class="nm">${title}</div><div>${sub}</div></div>`; }
@@ -1027,8 +1048,8 @@ function openItem(id){
 function usedUp(id){ const i=DB.inventory.find(x=>x.id===id); if(!i)return; i.qty=0; save(); closeSheet(); render(); toast("Marked out. It's on your Restock list now."); }
 function itemPacks(i){ if(Array.isArray(i.packs)&&i.packs.length) return i.packs.map(p=>({size:num(p.size),count:num(p.count)||1})).filter(p=>p.size>0); const e=num(i.each); if(e>0) return [{size:e,count:num(i.qty)/e}]; return []; }
 function packSub(i){ const ps=itemPacks(i); if(!ps.length) return ""; const u=i.unit||"", qty=num(i.qty), sum=ps.reduce((a,p)=>a+p.size*p.count,0), tol=Math.max(0.02,Math.abs(qty)*0.02);
-  if(Math.abs(sum-qty)<=tol){ const terms=ps.map(p=>{ const r=Math.round(p.count); return (Math.abs(p.count-r)<0.02&&r>1)?(r+" \u00d7 "+fmtQty(p.size)+" "+u):(fmtQty(p.size)+" "+u); }); return "<span>"+esc(terms.join(" + ").trim())+"</span>"; }
-  const sizes=[...new Set(ps.map(p=>fmtQty(p.size)))]; return sizes.length===1?("<span>"+esc((sizes[0]+" "+u+" each").trim())+"</span>"):""; }
+  if(Math.abs(sum-qty)<=tol){ const terms=ps.map(p=>{ const r=Math.round(p.count); return (Math.abs(p.count-r)<0.02&&r>1)?(r+" \u00d7 "+amountStr(p.size,u)):amountStr(p.size,u); }); return "<span>"+esc(terms.join(" + ").trim())+"</span>"; }
+  const sizes=[...new Set(ps.map(p=>amountStr(p.size,u)))]; return sizes.length===1?("<span>"+esc(sizes[0]+" each")+"</span>"):""; }
 function _cntDisp(c){ if(!(c>1)) return ""; const r=Math.round(c); return Math.abs(c-r)<0.02?String(r):String(fmtQty(c)); }
 function packRowHTML(size,count,first,unitOpts,unit){
   const unitCell=first?`<select class="chevsel amtu" id="i_unit" onchange="amtHint()">${unitOpts}</select>`:`<span class="unitghost">${esc(unit||"")}</span>`;
@@ -1118,7 +1139,7 @@ function openRecipe(id, servOverride){
     h+=`<div class="group-h">${sec.title?esc(sec.title):"Ingredients"}</div>`;
     items.forEach(q=>{
       const opt=q.optional; const have=reqHave(q);
-      const altsHtml=q.alts.map(alt=>alt.parts.map(p=>{const amt=showAmount(p,factor); const sh=altShort(p); const noamt=!(p.amount&&p.amount.trim()); return `<span class="alt ${partOK(p)?'alt-have':''}">${esc(p.name)}${p.prep?`<span class="prepnote">, ${esc(p.prep)}</span>`:""}${amt?` <span class="amt2">${esc(amt)}</span>`:""}${noamt?` <span class="noamt">add amount</span>`:""}${sh?` <span class="short">have ${fmtQty(sh.have)} ${esc(sh.unit||"")}</span>`:""}${partExpired(p)?` <span class="ingexp">expired</span>`:""}${p.note?` <span class="ingnote">(${esc(p.note)})</span>`:""}</span>`;}).join(`<span class="orsep">+</span>`)).join(`<span class="orsep">or</span>`);
+      const altsHtml=q.alts.map(alt=>alt.parts.map(p=>{const amt=showAmount(p,factor); const sh=altShort(p); const noamt=!(p.amount&&p.amount.trim()); return `<span class="alt ${partOK(p)?'alt-have':''}">${esc(p.name)}${p.prep?`<span class="prepnote">, ${esc(p.prep)}</span>`:""}${amt?` <span class="amt2">${esc(amt)}</span>`:""}${noamt?` <span class="noamt">add amount</span>`:""}${sh?` <span class="short">have ${esc(amountStr(sh.have,sh.unit))}</span>`:""}${partExpired(p)?` <span class="ingexp">expired</span>`:""}${p.note?` <span class="ingnote">(${esc(p.note)})</span>`:""}</span>`;}).join(`<span class="orsep">+</span>`)).join(`<span class="orsep">or</span>`);
       const mk=opt?(have?`<span class="mark have">${ICONS.check}</span>`:`<span class="mark opt">&ndash;</span>`):`<span class="mark ${have?'have':'no'}">${have?ICONS.check:ICONS.x}</span>`;
       h+=`<div class="rd-ing">${mk}<span class="reqtext">${altsHtml}${opt?` <span class="optnote">optional</span>`:""}${q.noNut?` <span class="optnote">not counted in nutrition</span>`:""}</span></div>`;
     });
@@ -1141,7 +1162,7 @@ function recipeText(r){
   const L=[]; L.push(r.name||"Recipe");
   const meta=[r.category, r.servings?servStr(r.servings):""].filter(Boolean).join("  \u00b7  "); if(meta) L.push(meta);
   L.push(""); L.push("INGREDIENTS");
-  allReqs(r).forEach(q=>{ const line=q.alts.map(alt=>alt.parts.map(p=>p.name+(p.amount?": "+p.amount:"")+(p.prep?", "+p.prep:"")+(p.note?" ("+p.note+")":"")).join(" + ")).join("  OR  "); L.push("- "+line+(q.optional?" (optional)":"")); });
+  allReqs(r).forEach(q=>{ const line=q.alts.map(alt=>alt.parts.map(p=>p.name+(p.amount?": "+tidyAmount(p.amount):"")+(p.prep?", "+p.prep:"")+(p.note?" ("+p.note+")":"")).join(" + ")).join("  OR  "); L.push("- "+line+(q.optional?" (optional)":"")); });
   if(r.instructions&&r.instructions.trim()){ L.push(""); L.push("INSTRUCTIONS"); L.push(r.instructions.trim()); }
   if(r.notes&&r.notes.trim()){ L.push(""); L.push("NOTES"); L.push(r.notes.trim()); }
   const nut=recipeNutrition(r); if(nut){ L.push(""); L.push("Per serving (estimated): "+Math.round(nut.kcal)+" cal, "+Math.round(nut.p)+"g protein, "+Math.round(nut.c)+"g carbs, "+Math.round(nut.f)+"g fat, "+Math.round(nut.sodium)+"mg sodium"); }
@@ -1150,7 +1171,7 @@ function recipeText(r){
 }
 function recipePrintHTML(r){
   const meta=[r.category, r.servings?servStr(r.servings):""].filter(Boolean).join("  \u00b7  ");
-  const ing=allReqs(r).map(q=>{ const line=q.alts.map(alt=>alt.parts.map(p=>`${esc(p.name)}${p.amount?` <b>${esc(p.amount)}</b>`:""}${p.prep?`, <i>${esc(p.prep)}</i>`:""}${p.note?` <span class="pnote">(${esc(p.note)})</span>`:""}`).join(" + ")).join(` <span class="por">or</span> `); return `<li>${line}${q.optional?` <span class="popt">optional</span>`:""}</li>`; }).join("");
+  const ing=allReqs(r).map(q=>{ const line=q.alts.map(alt=>alt.parts.map(p=>`${esc(p.name)}${p.amount?` <b>${esc(tidyAmount(p.amount))}</b>`:""}${p.prep?`, <i>${esc(p.prep)}</i>`:""}${p.note?` <span class="pnote">(${esc(p.note)})</span>`:""}`).join(" + ")).join(` <span class="por">or</span> `); return `<li>${line}${q.optional?` <span class="popt">optional</span>`:""}</li>`; }).join("");
   const instr=(r.instructions&&r.instructions.trim())?`<h2>Instructions</h2><div class="pinstr">${esc(r.instructions.trim()).replace(/\n/g,"<br>")}</div>`:"";
   const notes=(r.notes&&r.notes.trim())?`<h2>Notes</h2><div class="pinstr">${esc(r.notes.trim()).replace(/\n/g,"<br>")}</div>`:"";
   const nut=recipeNutrition(r); const nutLine=nut?`<div class="pnut">Per serving (estimated): ${Math.round(nut.kcal)} cal \u00b7 ${Math.round(nut.p)}g protein \u00b7 ${Math.round(nut.c)}g carbs \u00b7 ${Math.round(nut.f)}g fat \u00b7 ${Math.round(nut.sodium)}mg sodium</div>`:"";
@@ -1213,7 +1234,7 @@ function renderCook(){
         : picker;
       h+=`<div class="cookgroup${row.optional&&!row.used?' off':''}">${head}`;
       if(alt.parts.length) alt.parts.forEach((p,pi)=>{
-        h+=`<div class="cookrow"><div style="flex:1"><div class="ck-sub2">${row.alts.length>1||alt.parts.length>1?esc(p.name)+", ":""}have ${fmtQty(p.have)} ${esc(p.unit||"")}</div></div>
+        h+=`<div class="cookrow"><div style="flex:1"><div class="ck-sub2">${row.alts.length>1||alt.parts.length>1?esc(p.name)+", ":""}have ${esc(amountStr(p.have,p.unit))}</div></div>
           <div class="stepper"><button onclick="cookAdj(${i},${pi},-1)" aria-label="Use less">&minus;</button><input class="ck-in" id="ck_${i}_${pi}" type="number" step="any" value="${fmtUse(p.use)}" aria-label="Amount of ${esc(p.name)} used" oninput="cookSet(${i},${pi},this.value)"><button onclick="cookAdj(${i},${pi},1)" aria-label="Use more">+</button></div>
           <span class="ck-u">${esc(p.unit||"")}</span></div>`;
       });
@@ -1446,7 +1467,7 @@ function recipeForm(){
     ${srcEditorHTML()}
     ${saveRow(()=>saveRecipe())}`;
 }
-function secRerender(){ const w=document.getElementById("secWrap"); if(w){ w.innerHTML=secEditorHTML(); enhanceSelects(w); } }
+function secRerender(){ const w=document.getElementById("secWrap"); if(w){ const refocus=focusMark(w); w.innerHTML=secEditorHTML(); enhanceSelects(w); refocus(); } }
 function secEditorHTML(){
   return rDraft.sections.map((sec,si)=>`
     <div class="sec">
@@ -1556,8 +1577,8 @@ let sheetSnap=null;
 let sheetRecipe=null, sheetItem=null, sheetForm=null;   // the recipe or jar being read or the form being filled in, if that's what is open
 function sheetState(){ return JSON.stringify([...$("#sheet").querySelectorAll("input,select,textarea")].map(e=>e.type==="checkbox"?e.checked:e.value)); }
 function openSheet(html,guard,opts){ opts=opts||{};
-  const wasOpen=$("#scrim").classList.contains("show"), old=$("#sheet .sheet-scroll"), top=(opts.keepScroll&&wasOpen&&old)?old.scrollTop:0;
-  sheetGuard=guard||null; sheetRecipe=opts.recipe||null; sheetItem=opts.item||null; sheetForm=opts.form||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show"); layers();
+  const wasOpen=$("#scrim").classList.contains("show"), old=$("#sheet .sheet-scroll"), top=(opts.keepScroll&&wasOpen&&old)?old.scrollTop:0, refocus=focusMark($("#sheet"));
+  sheetGuard=guard||null; sheetRecipe=opts.recipe||null; sheetItem=opts.item||null; sheetForm=opts.form||null; $("#sheet").innerHTML='<div class="sheet-scroll">'+html+'</div>'; enhanceSelects($("#sheet")); enhanceDates($("#sheet")); $("#scrim").classList.add("show"); refocus(); layers();
   const h3=$("#sheet h3"); if(h3) $("#sheet").setAttribute("aria-label",h3.textContent);
   if(top) $("#sheet .sheet-scroll").scrollTop=top;
   sheetSnap=(guard&&!opts.alwaysAsk)?sheetState():null; }
@@ -1613,7 +1634,7 @@ function doExportTxt(){
   DB.inventory.slice().sort(by).forEach(i=>{ line("- "+i.name+": "+qtyStr(i)+(i.category?"  ["+i.category+"]":"")+(i.location?" \u00b7 "+i.location:"")+(i.dateIn?" \u00b7 bought "+fmtDate(i.dateIn):"")+(i.bestBy?" \u00b7 best by "+fmtDate(i.bestBy):"")); if(i.notes) line("    note: "+i.notes); });
   line(""); line("RECIPES ("+DB.recipes.length+")"); line("-------------------------");
   DB.recipes.slice().sort(by).forEach(r=>{ line(""); line((r.name||"Recipe").toUpperCase()+(r.category?"   ("+r.category+")":"")+(r.servings?"   \u00b7 "+servStr(r.servings):"")); const _es=recipeSources(r); if(_es.length) line("  source: "+_es.join("  |  "));
-    (r.sections||[]).forEach(sec=>{ if(sec.title) line("  ["+sec.title+"]"); (sec.items||[]).forEach(it=>{ const lbl=(it.alts||[]).map(a=>(a.parts||[]).map(p=>p.name+(p.amount?" ("+p.amount+")":"")+(p.prep?", "+p.prep:"")+(p.note?" [note: "+p.note+"]":"")).join(" + ")).join("  OR  "); line("  - "+lbl+(it.optional?"  (optional)":"")); }); });
+    (r.sections||[]).forEach(sec=>{ if(sec.title) line("  ["+sec.title+"]"); (sec.items||[]).forEach(it=>{ const lbl=(it.alts||[]).map(a=>(a.parts||[]).map(p=>p.name+(p.amount?" ("+tidyAmount(p.amount)+")":"")+(p.prep?", "+p.prep:"")+(p.note?" [note: "+p.note+"]":"")).join(" + ")).join("  OR  "); line("  - "+lbl+(it.optional?"  (optional)":"")); }); });
     if(r.instructions){ line("  Instructions:"); r.instructions.split(/\n/).forEach(t=>line("    "+t)); }
     if(r.notes) line("  Notes: "+r.notes);
   });
@@ -1680,12 +1701,17 @@ function renderTimer(){ const b=$("#timerBar"); if(!b) return;
   document.body.classList.toggle("timer-on", !!TMR.total);
   if(!TMR.total){ b.className=""; b.innerHTML=""; b.removeAttribute("role"); b.removeAttribute("aria-label"); return; }
   b.setAttribute("role","timer"); b.setAttribute("aria-label",TMR.label);
+  /* Between ticks only the clock changes. New buttons four times a second would swallow clicks. */
+  const now=[TMR.label,TMR.total,TMR.paused,TMR.done].join("|");
+  if(b.innerHTML&&b.dataset.now===now){ b.querySelector(".tclock").textContent=TMR.done?"Time\u2019s up!":fmtClock(TMR.remain); return; }
+  const had=b.contains(document.activeElement); b.dataset.now=now;
   b.className="show"+(TMR.done?" done":"");
   b.innerHTML='<span class="tlabel">'+esc(TMR.label)+'</span><span class="tclock">'+(TMR.done?"Time\u2019s up!":fmtClock(TMR.remain))+'</span>'
     +(TMR.done?'<button type="button" class="tbtn" id="tdismiss" aria-label="Dismiss timer">Dismiss</button>':'<button type="button" class="tbtn" id="tpause">'+(TMR.paused?"Resume":"Pause")+'</button><button type="button" class="tbtn" id="tstop" aria-label="Stop timer">Stop</button>');
   const p=b.querySelector("#tpause"); if(p) p.onclick=pauseTimer;
   const st=b.querySelector("#tstop"); if(st) st.onclick=stopTimer;
   const d=b.querySelector("#tdismiss"); if(d) d.onclick=stopTimer;
+  if(had) b.querySelector("button").focus({preventScroll:true});
 }
 function beep(){ try{ primeAudio(); const ac=_ac; if(!ac) return; let t=ac.currentTime;
   for(let k=0;k<3;k++){ const o=ac.createOscillator(),g=ac.createGain(); o.type="sine"; o.frequency.value=880; o.connect(g); g.connect(ac.destination);
@@ -1789,7 +1815,7 @@ function openCal(inp, btn){
   const MON3=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   const now=new Date(), tY=now.getFullYear(), tM=now.getMonth(), tISO=isoOf(now);
   const pop=document.createElement("div"); pop.className="calpop"; pop.setAttribute("role","dialog");
-  function place(){ const r=btn.getBoundingClientRect(), w=284; pop.style.width=w+"px"; pop.style.left=Math.max(8,Math.min(r.left,window.innerWidth-w-8))+"px"; pop.style.top=(r.bottom+4)+"px"; const ph=pop.offsetHeight; if(r.bottom+4+ph>window.innerHeight-8 && r.top-4-ph>8) pop.style.top=(r.top-4-ph)+"px"; }
+  function place(){ const r=btn.getBoundingClientRect(), w=284; pop.style.width=w+"px"; pop.style.left=Math.max(8,Math.min(r.left,window.innerWidth-w-8))+"px"; const ph=pop.offsetHeight, last=window.innerHeight-8-ph; pop.style.top=(r.bottom+4<=last?r.bottom+4:r.top-4-ph>8?r.top-4-ph:Math.max(8,last))+"px"; }   // a short window: over the field instead of off the edge
   function head(title){ return '<div class="calhead"><button type="button" class="calnav" data-nav="-1" title="Previous">‹</button>'+title+'<button type="button" class="calnav" data-nav="1" title="Next">›</button></div>'; }
   function drawDays(){
     const s2=new Date(vy,vm,1).getDay(), dim=new Date(vy,vm+1,0).getDate();

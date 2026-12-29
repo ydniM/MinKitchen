@@ -556,9 +556,131 @@ def category_guesses(k):
     for name, want in (("Ribeye steak", "Protein"), ("Ham", "Protein"), ("Green tea", "Beverage"), ("Dark chocolate", "Baking"),
                        ("Ground coffee", "Beverage"), ("Vanilla yogurt", "Dairy"), ("Butternut squash", "Vegetable"),
                        ("Ground cumin", "Herbs & Spices"), ("Ice cream", "Frozen"), ("Butter", "Oils & Fats"),
-                       ("Eggs", "Protein"), ("Eggplant", "Vegetable"), ("Cocoa powder", "Baking"), ("Shampoo", "")):
+                       ("Eggs", "Protein"), ("Eggplant", "Vegetable"), ("Cocoa powder", "Baking"), ("Shampoo", ""),
+                       ("Green beans", "Vegetable"), ("Canned green beans", "Canned & Jarred"), ("Almond milk", "Dairy"), ("Almonds", "Nuts & Seeds"),
+                       ("Grapeseed oil", "Oils & Fats"), ("Tuna in oil", "Protein"), ("Donuts", "Other"), ("Egg noodles", "Grain/Starch"),
+                       ("Cherry tomatoes", "Vegetable"), ("Grape tomatoes", "Vegetable"), ("Tomato soup", "Canned & Jarred"), ("Cream of tartar", "Baking")):
         got = page.evaluate("n => guessCategory(n)", name)
         assert got == want, "%s: got %r, expected %r" % (name, got, want)
+
+
+@test
+def whole_words_pick_the_weight_and_nutrition(k):
+    page = k.open()
+    same(page.evaluate("[autoDensity('Boiled eggs'), autoDensity('Donuts'), perCount('Veggie broth'), nutrFor('Veggie burger')]"), [None] * 4)
+    same(page.evaluate("['Butternut squash','Coconut water','Green beans','Eggs','Tomatoes','Black peppercorns'].map(n=>nutrFor(n).kcal)"), [45, 19, 31, 155, 18, 251])
+
+
+@test
+def amounts_read_right(k):
+    page = k.open()
+    same(page.evaluate("[[3,'can'],[1,'can'],[0,'cup'],[0.5,'cup'],[2,'box'],[2,'lb'],[3,'count'],[2,'bottle'],[4,'']].map(([n,u])=>amountStr(n,u))"),
+         ["3 cans", "1 can", "0 cups", "0.5 cup", "2 boxes", "2 lb", "3", "2 bottles", "4"])
+    same(page.evaluate("['2 can','1 cans','1 1/2 cup','2-3 cup','2 tbsp','1 count','to taste','2 cup sifted',''].map(tidyAmount)"),
+         ["2 cans", "1 can", "1 1/2 cups", "2-3 cups", "2 tbsp", "1", "to taste", "2 cup sifted", ""])
+    same(page.evaluate("['1,000 g','1\u215c cup','\u215d tsp'].map(a=>parseAmt(a).n)"), [1000, 1.375, 0.625])
+    page.click("[data-tab=inventory]")
+    assert "3 cans" in page.inner_text("#view")
+
+
+@test
+def dates_only_show_a_year_when_it_helps(k):
+    page = k.device()
+    page.add_init_script("""const Real=Date, shift=new Date(2026,11,29,9).getTime()-Real.now();
+        Date=class extends Real{ constructor(...a){ a.length?super(...a):super(Real.now()+shift); } static now(){ return Real.now()+shift; } };""")
+    page = k.window(page)
+    same(page.evaluate("['2027-01-04','2026-12-31','2026-01-02','2025-12-01','2028-01-04'].map(shortDate)"),
+         ["Jan 4", "Dec 31", "Jan 2", "Dec 1, 2025", "Jan 4, 2028"])
+
+
+@test
+def timer_buttons_always_work(k):
+    page = k.open()
+    for wait in (0, 60, 120, 180, 240, 30, 90, 150):
+        page.evaluate("startTimer(600,'10 minutes')")
+        page.wait_for_timeout(wait)
+        box = page.locator("#tpause").bounding_box()
+        page.mouse.move(box["x"] + 10, box["y"] + 10)
+        page.mouse.down()
+        page.wait_for_timeout(150)          # the clock ticks in the middle of some of these
+        page.mouse.up()
+        assert page.evaluate("TMR.paused"), "a click on Pause was lost"
+    page.click("#tpause")
+    page.focus("#tstop")
+    page.wait_for_timeout(1300)
+    same(page.evaluate("document.activeElement.id"), "tstop")
+    assert page.inner_text(".tclock") != "10:00"
+
+
+@test
+def keyboard_keeps_its_place(k):
+    page = k.open()
+    focused = "document.activeElement.getAttribute('aria-label')||document.activeElement.innerText"
+    page.focus("#view .meal:last-child [aria-label='One more serving']")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    same(page.evaluate(focused), "One more serving")
+    same(page.evaluate("DB.prepped.find(p=>p.id==='p2').servings"), 6)
+    page.click("[data-tab=inventory]")
+    page.focus(".csel.filter")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".cselpop")
+    page.wait_for_timeout(50)
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    same(page.evaluate(focused), "Protein")
+    page.evaluate("openRecipe('r1')")
+    page.focus("[aria-label='More servings']")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    same(page.evaluate(focused), "More servings")
+    same(page.inner_text(".servscale .val"), "4")
+
+
+@test
+def calendar_stays_inside_a_short_window(k):
+    page = k.open({"width": 915, "height": 412})
+    page.evaluate("editInv('i7'); $('#i_best_btn').scrollIntoView({block:'center'})")
+    page.wait_for_timeout(100)
+    page.click("#i_best_btn")
+    top, bottom = page.evaluate("(()=>{ const b=$('.calpop').getBoundingClientRect(); return [b.top,b.bottom]; })()")
+    assert top >= 0 and bottom <= 412, (top, bottom)
+    page.click(".calpop >> text=Today")
+    same(page.evaluate("$('#i_best').value===today()"), True)
+
+
+@test
+def sort_arrow_stays_beside_sort(k):
+    page = k.open(PHONE)
+    for width in (320, 360, 384, 412):
+        page.set_viewport_size({"width": width, "height": 800})
+        for tab in ("prepped", "inventory", "recipes", "restock"):
+            page.click("[data-tab=%s]" % tab)
+            sort, arrow = page.evaluate("(()=>{ const a=$('.dirbtn'); return [[...document.querySelectorAll('.csel.filter')].pop(),a].map(x=>x.getBoundingClientRect().top); })()")
+            assert abs(sort - arrow) < 2, (width, tab, sort, arrow)
+
+
+@test
+def opens_while_the_site_has_an_error(k):
+    device = k.device()
+    page = k.window(device)
+    until(page, "navigator.serviceWorker.controller")
+    page.evaluate("navigator.serviceWorker.ready.then(()=>1)")
+    page.wait_for_timeout(500)
+    k.hub.down = True
+    page.reload()
+    page.wait_for_selector("#nav button")
+    assert "Chicken curry" in page.inner_text("#view")
+    k.hub.down = False
+
+
+@test
+def sizes_travel_with_the_amount(k):
+    """Cooking here and changing a note there must not mix one side's sizes with the other's amount."""
+    page = k.open()
+    got = page.evaluate("""(()=>{ const item=(qty,packs)=>({id:'a',name:'Beans',unit:'oz',startQty:30,qty,...(packs?{packs}:{})}), only=i=>({prepped:[],recipes:[],inventory:[i]});
+        return merge(only(item(30,[{size:15,count:2}])), only(item(20,[{size:15,count:2}])), only(item(45,[{size:15,count:3}]))).inventory[0]; })()""")
+    same([got["qty"], got["packs"]], [20, [{"size": 15, "count": 2}]])
 
 
 # ---------------------------------------------------------------- the screens ----
@@ -676,7 +798,7 @@ def half_filled_forms_come_back(k):
     same(page.evaluate(boxes), want)
     same(page.inner_text("#i_cat_btn"), "Beverage")
     assert "2030" in page.inner_text("#i_best_btn")
-    assert "5 cup total" in page.inner_text("#i_amthint")
+    assert "5 cups total" in page.inner_text("#i_amthint")
     page.fill("#i_name", "Oat milk eggs")                   # a category picked by hand isn't guessed over
     same(page.input_value("#i_cat"), "Beverage")
     page.evaluate("history.back()")

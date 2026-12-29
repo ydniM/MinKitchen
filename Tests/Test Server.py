@@ -94,6 +94,7 @@ class GitHub:
             self.raw = text.encode() if text is not None else None
             self.history = [self.raw] if self.raw else []
             self.offline = False        # drops every connection, for the page's files too
+            self.down = False           # answers for the page's files with an error
             self.fail = []              # answers for the next saves: a status, "lost" (saves, but the answer never arrives) or "hang"
             self.stale = 0              # how many of the next reads still get the version before the last save
             self.slow = 0               # seconds before a save is done
@@ -147,6 +148,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_page(self, hub, path):
         if not path.startswith("/MinKitchen/"):
             return self.answer(404, b"", "text/plain")
+        if hub.down:
+            return self.answer(503, b"GitHub is down", "text/plain")
         name = path[len("/MinKitchen/"):] or "index.html"
         full = os.path.join(SITE, name)
         if ".." in name or not os.path.isfile(full):

@@ -1,5 +1,5 @@
 // Always loads the newest files, and keeps a copy of each one for when there's no connection
-// (or a very slow one). The kitchen itself is never in here: Kitchen.js looks after that.
+// (or a very slow one, or GitHub answers with an error). The kitchen itself is never in here: Kitchen.js looks after that.
 const FILES = ['./', 'Kitchen.css', 'Kitchen.js', 'QR Code.js', 'Food.svg', 'Sansita.woff2', 'Hanken Grotesk.woff2',
   'Manifest.json', 'Icon-192.png', 'Icon-512.png'];
 self.addEventListener('install', (event) => {
@@ -20,12 +20,13 @@ self.addEventListener('fetch', (event) => {
   })();
   event.waitUntil(fresh.catch(() => {}));
   event.respondWith((async () => {
+    let answer;
     const slow = new Promise((resolve) => setTimeout(resolve, 5000));
     try {
-      const answer = await Promise.race([fresh, slow]);
-      if (answer) return answer;
+      answer = await Promise.race([fresh, slow]);
+      if (answer && answer.ok) return answer;
     } catch (error) { /* no connection */ }
-    return await (await caches.open('minkitchen')).match(url, { ignoreSearch: true }) || fresh;
+    return await (await caches.open('minkitchen')).match(url, { ignoreSearch: true }) || answer || fresh;
   })());
 });
 // Finishes a save for a window that's closing.

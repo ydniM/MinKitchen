@@ -144,7 +144,6 @@ main{max-width:1080px;margin:0 auto;padding:2px 12px 0}
   background:var(--cover)}
 .book::before{content:"";position:absolute;top:0;bottom:0;left:0;width:12px;background:var(--lid);border-right:var(--edge);border-radius:3px 0 0 0}
 .book{position:relative} .book{margin-bottom:12px} .book::after{left:-20px;top:100%}
-.recipe:hover .book{background-color:#fff}
 .recipe .food{width:68px;height:68px;margin-bottom:8px}
 .recipe .sub{font-size:14px}
 .recipe .sub>span{display:inline-block} .recipe .sub>span:not(:last-child)::after{content:",\00a0"}
@@ -260,8 +259,6 @@ main{max-width:1080px;margin:0 auto;padding:2px 12px 0}
 .rd-ing .mark svg{width:14px;height:14px;stroke-width:3.4}
 .mark.have{background:var(--page)} .mark.no{background:var(--warn)} .mark.opt{background:var(--line)}
 .rd-steps{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}
-.rd-steps code{background:var(--tint);padding:2px 7px;border-radius:6px;font:700 1em 'Hanken Grotesk',sans-serif;word-break:break-all}
-#phoneUrl{white-space:nowrap}
 .rd-steps .timer{background:var(--tint);border-radius:5px;padding:1px 5px;font-weight:600;cursor:pointer}
 .rd-steps .timer:hover{background:var(--page)}
 .reqtext .alt{color:var(--muted)}
@@ -291,7 +288,7 @@ main{max-width:1080px;margin:0 auto;padding:2px 12px 0}
 .ckpick{padding:7px 30px 7px 10px;max-width:230px}
 
 /* ---- menu, message, confirm, timer, loading ---- */
-.menuwrap{position:fixed;top:56px;right:12px;width:256px;background:var(--card);border:var(--edge);border-radius:12px;;z-index:50;padding:6px;display:none}
+.menuwrap{position:fixed;top:56px;right:12px;width:256px;background:var(--card);border:var(--edge);border-radius:12px;z-index:50;padding:6px;display:none}
 .menuwrap.show{display:block}
 .menuwrap button{display:block;width:100%;text-align:left;padding:11px 12px;border-radius:8px}
 .menuwrap button:hover{background:var(--soft)}
@@ -347,7 +344,7 @@ body.timer-on .sheet-scroll{padding-bottom:160px}   /* so the last buttons can s
 .cdate{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}
 .cdate .ph{color:var(--muted)}
 .cdate-ic{flex:none}
-.calpop{padding:10px}
+.calpop{padding:10px;max-height:calc(100vh - 16px);overflow:auto}
 .calhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .caltitle{font-weight:800;font-size:18px;padding:5px 12px;border-radius:8px}
 .caltitle-static:hover{background:none}
@@ -372,6 +369,7 @@ body.timer-on .sheet-scroll{padding-bottom:160px}   /* so the last buttons can s
   .csel.filter{flex:1 1 auto;font-size:14px;padding:0 20px 0 9px;background-position:right 7px center;background-size:9px}
   .dirbtn{width:38px}
 }
+@media(max-width:399px){.csel.filter{flex-basis:40%}}   /* no room for one line: Sort and its arrow go under the other two */
 @media(min-width:480px){.jars{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(min-width:600px){.books{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(min-width:700px){.jars{grid-template-columns:repeat(4,minmax(0,1fr))}}
