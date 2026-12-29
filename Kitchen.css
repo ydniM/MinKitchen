@@ -19,13 +19,14 @@ html{min-height:100%;background:var(--page);overflow-x:clip}
 @media (hover:hover) and (pointer:fine){
   *::-webkit-scrollbar{width:14px;height:14px}
   *::-webkit-scrollbar-track,*::-webkit-scrollbar-corner{background:transparent}
-  *::-webkit-scrollbar-thumb{min-width:44px;min-height:44px;border:3px solid transparent;border-radius:7px;background:rgba(59,57,96,.55) padding-box}
-  *::-webkit-scrollbar-thumb:hover,*::-webkit-scrollbar-thumb:active{background-color:rgba(59,57,96,.75)}
+  *::-webkit-scrollbar-thumb{min-width:44px;min-height:44px;border:3px solid transparent;border-radius:7px;background:#ef9fb0 padding-box}
+  *::-webkit-scrollbar-thumb:hover,*::-webkit-scrollbar-thumb:active{background-color:#e07f95}
   /* The page's bar sits beside the colors above, not on them, so its track repeats them, and the
      dark layer behind a form. The track is always there, so nothing moves sideways between tabs. */
   html{overflow-y:scroll}
   body::-webkit-scrollbar-track{background:linear-gradient(var(--shade,transparent),var(--shade,transparent)),var(--fade)}
   body:has(.scrim.show){--shade:rgba(59,57,96,.6)}
+  body:has(.scrim.show)::-webkit-scrollbar-thumb{background-color:#836280}
   .sheet-scroll::-webkit-scrollbar-track{margin-block:12px}
   .cselpop::-webkit-scrollbar-track{margin-block:6px}
 }

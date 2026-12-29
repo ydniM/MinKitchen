@@ -32,5 +32,5 @@ Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, 
   Installed apps only notice a new icon when its address changes (Chrome 144), so raise `?v=` in Manifest.json with every icon change.
 - Amounts on screen go through `amountStr` or `tidyAmount` ("3 cans"), but the file keeps the plain unit ("can").
 - Drawing a list or form again replaces its buttons, so `focusMark` puts the keyboard back, and the timer only changes its clock between ticks (new buttons swallowed clicks).
-- Scrollbars are the browser's own, styled in CSS. Never script them.
+- Scrollbars are the browser's own, styled in CSS: 8px wide to look at and 14px to grab, like in every Min app, in the lids' pink. Never script them.
 - Tests: `python "Tests/Run Tests.py"`. They use a stand-in for GitHub at the real addresses, with made-up food. Never test on the real kitchen. Add a check for every fix.
