@@ -597,7 +597,7 @@ def dates_only_show_a_year_when_it_helps(k):
 def timer_buttons_always_work(k):
     page = k.open()
     for wait in (0, 60, 120, 180, 240, 30, 90, 150):
-        page.evaluate("startTimer(600,'10 minutes')")
+        page.evaluate("stopTimer(); startTimer(600,'10 minutes')")
         page.wait_for_timeout(wait)
         box = page.locator("#tpause").bounding_box()
         page.mouse.move(box["x"] + 10, box["y"] + 10)
@@ -610,6 +610,39 @@ def timer_buttons_always_work(k):
     page.wait_for_timeout(1300)
     same(page.evaluate("document.activeElement.id"), "tstop")
     assert page.inner_text(".tclock") != "10:00"
+
+
+@test
+def a_second_timer_asks_first(k):
+    page = k.open()
+    page.evaluate("openRecipe('r1')")
+    page.click(".timer >> nth=0")
+    page.click(".timer >> nth=1")
+    same(page.inner_text(".cfmsg"), "A timer for 1 1/2 hours is already set. Replace it with 5 to 10 minutes?")
+    page.click("#cfno")
+    same(page.inner_text(".tlabel"), "1 1/2 hours")
+    page.click(".timer >> nth=1")
+    page.click("#cfyes")
+    same(page.inner_text(".tlabel"), "5 to 10 minutes")
+    page.evaluate("TMR.end=Date.now()")
+    page.wait_for_selector("#timerBar.done")
+    page.click(".timer >> nth=0")           # the old one is over, so there's nothing to ask
+    same(page.inner_text(".tlabel"), "1 1/2 hours")
+
+
+@test
+def an_empty_item_with_a_replacement_is_not_on_restock(k):
+    page = k.open()
+    names = "restockView().low.map(i=>i.id)"
+    assert "i4" not in page.evaluate(names)                                          # empty milk, and i5 is a new one
+    page.evaluate("DB.inventory.find(i=>i.id==='i4').qty=1; usedUp('i4')")
+    same(page.inner_text("#toast"), "Marked out. You still have another one.")
+    page.evaluate("DB.inventory.find(i=>i.id==='i5').qty=1")
+    same(page.evaluate(names + ".filter(i=>i==='i4'||i==='i5')"), ["i5"])            # the new one is low
+    page.evaluate("DB.inventory.find(i=>i.id==='i5').bestBy='2020-01-01'")
+    assert "i4" in page.evaluate(names)                                              # nothing left to use
+    page.evaluate("DB.inventory=DB.inventory.filter(i=>i.id!=='i5')")
+    assert "i4" in page.evaluate(names)
 
 
 @test

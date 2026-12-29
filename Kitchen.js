@@ -1045,7 +1045,7 @@ function openItem(id){
     <div class="btnrow">${num(i.qty)>0?`<button class="btn ghost" onclick="usedUp('${i.id}')">Used it all</button>`:""}<button class="btn primary" onclick="editInv('${i.id}')">Edit</button></div>
     <div class="btnrow"><button class="btn danger" style="flex:1" onclick="del('inventory','${i.id}')">Delete</button></div>`,null,{item:i.id});
 }
-function usedUp(id){ const i=DB.inventory.find(x=>x.id===id); if(!i)return; i.qty=0; save(); closeSheet(); render(); toast("Marked out. It's on your Restock list now."); }
+function usedUp(id){ const i=DB.inventory.find(x=>x.id===id); if(!i)return; i.qty=0; save(); closeSheet(); render(); toast(replaced(i)?"Marked out. You still have another one.":"Marked out. It's on your Restock list now."); }
 function itemPacks(i){ if(Array.isArray(i.packs)&&i.packs.length) return i.packs.map(p=>({size:num(p.size),count:num(p.count)||1})).filter(p=>p.size>0); const e=num(i.each); if(e>0) return [{size:e,count:num(i.qty)/e}]; return []; }
 function packSub(i){ const ps=itemPacks(i); if(!ps.length) return ""; const u=i.unit||"", qty=num(i.qty), sum=ps.reduce((a,p)=>a+p.size*p.count,0), tol=Math.max(0.02,Math.abs(qty)*0.02);
   if(Math.abs(sum-qty)<=tol){ const terms=ps.map(p=>{ const r=Math.round(p.count); return (Math.abs(p.count-r)<0.02&&r>1)?(r+" \u00d7 "+amountStr(p.size,u)):amountStr(p.size,u); }); return "<span>"+esc(terms.join(" + ").trim())+"</span>"; }
@@ -1269,9 +1269,11 @@ function cookApply(){
 }
 
 /* ---------- RESTOCK ---------- */
+/* An empty item isn't on the list while there's another with the same name to use. */
+function replaced(i){ const other=invByName(i.name); return num(i.qty)<=0&&!!other&&num(other.qty)>0&&!isExpired(other); }
 function restockView(){
   const F=FILT.restock, rq=norm(search.restock);
-  let low=DB.inventory.filter(i=>restockStatus(i).t!=="OK");
+  let low=DB.inventory.filter(i=>restockStatus(i).t!=="OK"&&!replaced(i));
   if(rq) low=low.filter(i=>norm(i.name).includes(rq));
   if(F.loc!=="All") low=low.filter(i=>i.location===F.loc);
   if(F.status!=="All") low=low.filter(i=>restockStatus(i).t===F.status);
@@ -1674,7 +1676,11 @@ async function acquireWake(){ try{ if("wakeLock" in navigator && !_wake){ _wake=
 function releaseWake(){ try{ if(_wake){ _wake.release(); _wake=null; } }catch(e){} }
 function fmtClock(s){ s=Math.max(0,Math.round(s)); const h=Math.floor(s/3600), m=Math.floor((s%3600)/60), ss=s%60, p=n=>(n<10?"0":"")+n; return h>0?(h+":"+p(m)+":"+p(ss)):(m+":"+p(ss)); }
 function srAnnounce(msg){ let el=document.getElementById("srLive"); if(!el){ el=document.createElement("div"); el.id="srLive"; el.className="sr-only"; el.setAttribute("aria-live","assertive"); el.setAttribute("aria-atomic","true"); document.body.appendChild(el); } el.textContent=""; setTimeout(function(){ el.textContent=msg; },30); }
-function startTimer(sec,label){ if(!sec||sec<=0) return; clearInterval(TMR.iv);
+function startTimer(sec,label){ if(!sec||sec<=0) return;
+  if(TMR.total&&!TMR.done) confirmDialog(`A timer for ${TMR.label} is already set. Replace it with ${label}?`,"Replace",()=>setTimer(sec,label));
+  else setTimer(sec,label);
+}
+function setTimer(sec,label){ clearInterval(TMR.iv);
   primeAudio();                                            // unlock audio during the start tap so the alarm can sound later
   TMR={total:sec, end:Date.now()+sec*1000, remain:sec, label:label||"Timer", paused:false, done:false, iv:null};
   TMR.iv=setInterval(tick,250); acquireWake(); renderTimer(); srAnnounce((label||"Timer")+" started, "+fmtClock(sec));
