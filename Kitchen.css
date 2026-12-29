@@ -317,7 +317,7 @@ main{max-width:1080px;margin:0 auto;padding:2px 12px 0}
 #timerBar.show{display:flex}
 #timerBar.done{background:var(--page);color:var(--ink)}
 #timerBar .tlabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
-#timerBar .tclock{font-weight:800;font-size:23px;line-height:1;padding:4px 6px 0;flex:none;font-variant-numeric:lining-nums tabular-nums}
+#timerBar .tclock{font-weight:800;font-size:23px;line-height:1;padding:0 6px;flex:none;font-variant-numeric:lining-nums tabular-nums}
 #timerBar .tbtn{flex:none;height:38px;background:#fff;color:var(--ink);border-radius:8px;padding:0 13px;font-weight:600}
 body.timer-on #toast{bottom:calc(164px + env(safe-area-inset-bottom))}
 body.timer-on{padding-bottom:180px}
