@@ -1375,6 +1375,7 @@ def backup_reminder_comes_once_a_month(k):
     with pc.expect_download() as download:
         pc.click(".backup button")
     settle(pc)
+    same(download.value.suggested_filename, "MinKitchen Backup %s.json" % github.day(0))
     same((pc.locator(".backup").count(), k.saved()["lastBackup"]), (0, github.day(0)))
     with open(download.value.path(), encoding="utf-8") as f:
         same(json.load(f), k.saved())               # the file is the whole kitchen
@@ -1406,7 +1407,7 @@ def a_backup_date_survives_merging_and_importing(k):
     settle(b)
     same((k.saved()["lastBackup"], k.saved()["inventory"][1]["notes"]), (github.day(0), "x"))
     old = dict(github.kitchen(), lastBackup=github.day(-90))
-    a.set_input_files("#fileInput", {"name": "old.json", "mimeType": "application/json", "buffer": json.dumps(old).encode()})
+    a.set_input_files("#fileInput", {"name": "minkitchen-data-2026-12-01.json", "mimeType": "application/json", "buffer": json.dumps(old).encode()})
     a.click("#cfyes")
     settle(a)
     same((k.saved()["lastBackup"], k.item("inventory", "i1")["qty"]), (github.day(0), 5))

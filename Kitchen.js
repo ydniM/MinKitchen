@@ -1629,7 +1629,7 @@ function showMenu(on){ $("#menu").classList.toggle("show",on); $("#menuBtn").set
 $("#menuBtn").onclick=e=>{ e.stopPropagation(); showMenu(!$("#menu").classList.contains("show")); };
 document.body.onclick=()=>{ if(isOpen("#menu")) showMenu(false); };
 $("#menu").onclick=e=>{ e.stopPropagation(); const a=e.target.dataset.act; if(!a)return; showMenu(false);
-  if(a==="export")doExport(); if(a==="exporttxt")doExportTxt(); if(a==="import")$("#fileInput").click(); if(a==="phone")showPhoneSetup(); if(a==="about")showAbout(); };
+  if(a==="export")doExport(); if(a==="import")$("#fileInput").click(); if(a==="phone")showPhoneSetup(); if(a==="about")showAbout(); };
 function clickDownload(a,url){ a.style.display="none"; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); URL.revokeObjectURL(url); },4000); }
 /* A reminder on the first tab once the last backup is a month old. Its date is in the kitchen's file, so the PC and phone share it. */
 const BACKUP_DAYS=30;
@@ -1640,22 +1640,7 @@ function backupReminder(){
 function doExport(){ DB.lastBackup=today(); save(); render();
   const blob=new Blob([JSON.stringify(DB,null,2)],{type:"application/json"});
   const url=URL.createObjectURL(blob), a=document.createElement("a");
-  a.href=url; a.download="minkitchen-data-"+today()+".json"; clickDownload(a,url); toast("Exported. Save it to Google Drive."); }
-function doExportTxt(){
-  const L=[], line=x=>L.push(x); const by=(a,b)=>((a.name||"").toLowerCase()<(b.name||"").toLowerCase()?-1:1);
-  line("MINKITCHEN"); line("saved "+fmtDate(today())); line("");
-  line("PREPPED FOOD ("+DB.prepped.length+")"); line("-------------------------");
-  DB.prepped.slice().sort(by).forEach(p=>{ line("- "+p.name+": "+servStr(p.servings)+(p.category?", "+p.category:"")+(p.location?", "+p.location:"")+(p.dateMade?", made "+fmtDate(p.dateMade):"")+(p.bestBy?", best by "+fmtDate(p.bestBy):"")); if(p.notes) line("    note: "+p.notes); });
-  line(""); line("INVENTORY ("+DB.inventory.length+")"); line("-------------------------");
-  DB.inventory.slice().sort(by).forEach(i=>{ line("- "+i.name+": "+qtyStr(i)+(i.category?"  ["+i.category+"]":"")+(i.location?" \u00b7 "+i.location:"")+(i.dateIn?" \u00b7 bought "+fmtDate(i.dateIn):"")+(i.bestBy?" \u00b7 best by "+fmtDate(i.bestBy):"")); if(i.notes) line("    note: "+i.notes); });
-  line(""); line("RECIPES ("+DB.recipes.length+")"); line("-------------------------");
-  DB.recipes.slice().sort(by).forEach(r=>{ line(""); line((r.name||"Recipe").toUpperCase()+(r.category?"   ("+r.category+")":"")+(r.servings?"   \u00b7 "+servStr(r.servings):"")); const _es=recipeSources(r); if(_es.length) line("  source: "+_es.join("  |  "));
-    (r.sections||[]).forEach(sec=>{ if(sec.title) line("  ["+sec.title+"]"); (sec.items||[]).forEach(it=>{ const lbl=(it.alts||[]).map(a=>(a.parts||[]).map(p=>p.name+(p.amount?" ("+tidyAmount(p.amount)+")":"")+(p.prep?", "+p.prep:"")+(p.note?" [note: "+p.note+"]":"")).join(" + ")).join("  OR  "); line("  - "+lbl+(it.optional?"  (optional)":"")); }); });
-    if(r.instructions){ line("  Instructions:"); r.instructions.split(/\n/).forEach(t=>line("    "+t)); }
-    if(r.notes) line("  Notes: "+r.notes);
-  });
-  const blob=new Blob([L.join("\n")],{type:"text/plain"}), url=URL.createObjectURL(blob), a=document.createElement("a");
-  a.href=url; a.download="minkitchen-"+today()+".txt"; clickDownload(a,url); toast("Readable list downloaded"); }
+  a.href=url; a.download="MinKitchen Backup "+today()+".json"; clickDownload(a,url); toast("Exported. Save it to Google Drive."); }
 $("#fileInput").onchange=async e=>{ const f=e.target.files[0]; if(!f)return; const text=await f.text(); e.target.value="";
   if(!started){ firstSave(text); return; }
   const d=readKitchen(text); if(!d){ toast("That file didn't look right"); return; }
