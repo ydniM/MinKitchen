@@ -41,9 +41,10 @@ svg{display:block}
 /* ---- top bar and tabs ---- */
 header{position:sticky;top:0;z-index:20;height:58px;padding:0 6px 0 12px;display:flex;align-items:center;background:var(--page);color:var(--ink)}
 header .title{font-size:26px;flex:1}
-header button{width:44px;height:44px;border-radius:10px;display:grid;place-items:center}
-header button:hover{background:rgba(59,57,96,.09)}
-header button svg{width:24px;height:24px}
+#homeBtn{padding:5px 0}
+#menuBtn{width:44px;height:44px;border-radius:10px;display:grid;place-items:center}
+#menuBtn:hover{background:rgba(59,57,96,.09)}
+#menuBtn svg{width:24px;height:24px}
 nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-radius:20px 20px 0 0;
   display:flex;padding:8px 8px calc(7px + env(safe-area-inset-bottom))}
 nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 2px 6px;border-radius:14px;font-size:12.5px;font-weight:600}

@@ -28,6 +28,7 @@ Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, 
   Sansita is only for the app name and titles, Hanken Grotesk for the rest.
 - Every tab's title stands on a shelf with dishes (M's pick, 2027-01-02). `viewHead` builds it, and the drawings are in index.html. They're shaded like the food: a darker right side, no
   highlights. When the title leaves too little room, only the plant and mugs stay, or nothing.
+- The name at the top goes to the first tab (M, 2027-01-02).
 - `Food.svg`: outlines are `currentColor` and fills come from a few soft tints, so a new drawing should use those. A food whose picture is a jar needs a `spoonjar` twin for its label.
 - Each jar and book draws its shelf far past its right side and the list cuts it off, so shelves reach across with any number in a row.
 - Icon: a pantry jar with a carrot label. The one in index.html switches to a plain jar at 16 px. `Icon-Maskable.png` fills the square for Android.

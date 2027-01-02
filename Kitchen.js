@@ -846,6 +846,7 @@ function dirBtn(tab){ const d=FILT[tab].dir<0; return `<button class="dirbtn" ti
 function initChrome(){
   $("#nav").innerHTML=NAV.map(([t,l,icon])=>`<button data-tab="${t}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${l}</span></button>`).join("");
   $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>{ TAB=b.dataset.tab; render(); window.scrollTo(0,0); });
+  $("#homeBtn").onclick=()=>$("#nav button").click();   // the name goes to the first tab
   $("#menuBtn").innerHTML=ICONS.menu;
 }
 /* ---- keeping your place ----

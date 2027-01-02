@@ -1294,6 +1294,27 @@ def restock_headings_have_room(k):
 
 
 @test
+def the_name_goes_to_the_first_tab(k):
+    for size in (PC, PHONE):
+        page = k.open(size)
+        for tab in ("inventory", "recipes", "restock"):
+            page.click("[data-tab=%s]" % tab)
+            page.evaluate("document.body.style.minHeight='3000px'; window.scrollTo(0,500)")
+            page.click("#homeBtn")
+            same(page.evaluate("[TAB, document.querySelector('#nav [aria-current]').dataset.tab, scrollY]"), ["prepped", "prepped", 0])
+        page.click("[data-tab=recipes]")
+        page.click("#menuBtn")
+        page.click("#homeBtn")
+        page.wait_for_timeout(200)
+        same(page.evaluate("[TAB, isOpen('#menu'), !!history.state.layer]"), ["prepped", False, False])
+        page.click("[data-tab=recipes]")
+        page.focus("#homeBtn")
+        page.keyboard.press("Enter")
+        same(page.evaluate("TAB"), "prepped")
+        assert page.locator("#homeBtn").bounding_box()["width"] < 200, "the empty bar beside the name can be clicked too"
+
+
+@test
 def tab_icons_match(k):
     page = k.open()
     same(page.locator("#nav button svg").count(), 4)
