@@ -42,6 +42,7 @@ def need(*alts, optional=False):
 
 def kitchen():
     return {
+        "lastBackup": day(-3),
         "prepped": [
             {"id": "p1", "name": "Chicken curry", "category": "Curry", "servings": 1, "startServings": 6,
              "location": "Freezer", "dateMade": day(-3), "bestBy": day(4), "notes": "Mild batch"},

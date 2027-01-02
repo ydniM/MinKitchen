@@ -131,6 +131,12 @@ main{max-width:1080px;margin:0 auto;padding:2px 12px 0}
 .cardactions .linkbtn{padding:7px 0;font-size:14.5px;color:var(--muted)}
 .cardactions .linkbtn:hover{color:var(--ink)}
 
+/* ---- the backup reminder ---- */
+.backup{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:18px;padding:12px 16px 12px 10px;margin-bottom:18px}
+.backup>div{flex:1;min-width:0}
+.backup .btn{flex:none}
+@media(max-width:340px){.backup{padding-left:16px} .backup .food{display:none}}
+
 /* ---- inventory and recipes: jars and books on shelves ----
    Each one draws its shelf far past its own right side, and the list cuts it off at the edge, so a
    shelf always goes all the way across, however many fit in a row. */

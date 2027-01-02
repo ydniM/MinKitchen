@@ -13,6 +13,8 @@ Mindy's kitchen app, used on her PC and Pixel 8. A static page on GitHub Pages, 
   window's changes on top, field by field. Anything it can't combine is shown in a message, never dropped silently.
 - Unsaved changes also sit in localStorage (`minkitchen-waiting-<window>`) until GitHub has them. The next window picks up
   what a closed one left. A closing window hands its save to the service worker.
+- **Backups** (M, 2027-01-02): Prepped shows a reminder when `lastBackup` in the kitchen's file is 30 days old or missing. Exporting the .json sets it, so a backup
+  on one device quiets the other. `merge` and importing keep the newest date. The page can't tell whether the download was really kept.
 - Right after a save GitHub can still answer with the version before it (`outdated`).
 - Android closes the app after a while in the background, and it reloads itself for new versions. `savePlace` keeps the tab,
   searches, filters, scrolling, timer, and open recipe or half-filled form (`minkitchen-place`), but only while the app is open: after a full close it starts on

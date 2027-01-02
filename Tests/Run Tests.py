@@ -1360,6 +1360,69 @@ def filters_are_readable_on_the_phone(k):
 
 
 @test
+def backup_reminder_comes_once_a_month(k):
+    def last(date):
+        k.edit(lambda d: d.update(lastBackup=date) if date else d.pop("lastBackup", None))
+    last(github.day(-29))
+    page = k.open()
+    same(page.locator(".backup").count(), 0)
+    last(github.day(-30))
+    pc, phone = k.open(), k.open(PHONE)
+    assert "The last one was on" in pc.inner_text(".backup")
+    pc.click("[data-tab=inventory]")
+    same(pc.locator(".backup").count(), 0)          # only on the first tab
+    pc.click("[data-tab=prepped]")
+    with pc.expect_download() as download:
+        pc.click(".backup button")
+    settle(pc)
+    same((pc.locator(".backup").count(), k.saved()["lastBackup"]), (0, github.day(0)))
+    with open(download.value.path(), encoding="utf-8") as f:
+        same(json.load(f), k.saved())               # the file is the whole kitchen
+    phone.evaluate("window.dispatchEvent(new Event('focus'))")
+    until(phone, "!$('.backup')")                   # and the phone stops asking too
+    # Never backed up: it asks, but not with nothing to back up. The menu's export counts as well.
+    last(None)
+    page = k.open(PHONE)
+    assert "one file with all your food" in page.inner_text(".backup")
+    with page.expect_download():
+        page.click("#menuBtn")
+        page.click("text=Export my data (.json)")
+    same(page.locator(".backup").count(), 0)
+    page.evaluate("DB={prepped:[],inventory:[],recipes:[]}; render()")
+    same(page.locator(".backup").count(), 0)
+
+
+@test
+def a_backup_date_survives_merging_and_importing(k):
+    k.edit(lambda d: d.update(lastBackup=github.day(-40)))
+    a, b = k.open(), k.open(PHONE)
+    b.evaluate("usedUp('i1')")
+    settle(b)
+    with a.expect_download():
+        a.click(".backup button")                   # saves on top of the phone's newer version
+    settle(a)
+    same((k.saved()["lastBackup"], k.item("inventory", "i1")["qty"]), (github.day(0), 0))
+    b.evaluate("DB.inventory[1].notes='x'; save()") # and the phone's older date doesn't come back
+    settle(b)
+    same((k.saved()["lastBackup"], k.saved()["inventory"][1]["notes"]), (github.day(0), "x"))
+    old = dict(github.kitchen(), lastBackup=github.day(-90))
+    a.set_input_files("#fileInput", {"name": "old.json", "mimeType": "application/json", "buffer": json.dumps(old).encode()})
+    a.click("#cfyes")
+    settle(a)
+    same((k.saved()["lastBackup"], k.item("inventory", "i1")["qty"]), (github.day(0), 5))
+
+
+@test
+def backup_reminder_fits(k):
+    k.edit(lambda d: d.update(lastBackup="2025-09-30"))
+    for width in (320, 360, 412, 600, 800, 1100):
+        page = k.open({"width": width, "height": 800})
+        page.wait_for_selector(".backup")
+        assert page.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"), "slides sideways at %d" % width
+        assert page.evaluate("[...$('.backup').querySelectorAll('.nm,.btn')].every(e=>{ const r=document.createRange(); r.selectNodeContents(e); return r.getClientRects().length===1; })"), "wraps at %d" % width
+
+
+@test
 def no_dashes_in_the_text(k):
     page = k.open()
     page.evaluate("DB.inventory.forEach(i=>i.notes='a note')")

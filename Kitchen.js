@@ -368,8 +368,11 @@ function merge(base,mine,theirs){
     });
     ours.forEach(m=>{ const b=was.get(m.id); if(b&&same(m,b)) return; list.push(m); if(b) kept(m); });
     out[k]=list; });
+  if(lastBackup(mine,theirs)) out.lastBackup=lastBackup(mine,theirs);
   return out;
 }
+/* The newest backup either of two kitchens knows about. */
+function lastBackup(a,b){ return [a.lastBackup||"",b.lastBackup||""].sort()[1]; }
 function mergeItem(k,b,m,t,same){
   const out={...t}, groups=new Map(), clash=[];
   new Set([...Object.keys(b),...Object.keys(m),...Object.keys(t)]).forEach(f=>{ const g=TOGETHER[k].includes(f)?"amount":f; groups.set(g,[...(groups.get(g)||[]),f]); });
@@ -968,7 +971,7 @@ function renderPrepped(v){
     location:(a,b)=>cmpS(a.location,b.location)||cmpN(a.name,b.name)
   };
   items.sort((a,b)=>F.dir*(SORTP[F.sort]||SORTP.fresh)(a,b));
-  let h=viewHead("Prepped food",`${items.filter(p=>num(p.servings)>0).length} in stock`);
+  let h=viewHead("Prepped food",`${items.filter(p=>num(p.servings)>0).length} in stock`)+backupReminder();
   h+=`<div class="tools"><div class="search">${ICONS.search}<input id="prepSearch" placeholder="Search meals&hellip;" aria-label="Search meals" value="${esc(search.prepped)}">${search.prepped?`<button class="clearx" title="Clear search" aria-label="Clear search" onclick="clearSearch('prepped')">${ICONS.x}</button>`:""}</div>`
     +ctl("prepCat",[["All","All categories","Category"],...REC_CATS.map(c=>[c,c])],F.cat)
     +ctl("prepLoc",[["All","All locations","Location"],...LOCATIONS.map(l=>[l,l])],F.loc)
@@ -1628,7 +1631,14 @@ document.body.onclick=()=>{ if(isOpen("#menu")) showMenu(false); };
 $("#menu").onclick=e=>{ e.stopPropagation(); const a=e.target.dataset.act; if(!a)return; showMenu(false);
   if(a==="export")doExport(); if(a==="exporttxt")doExportTxt(); if(a==="import")$("#fileInput").click(); if(a==="phone")showPhoneSetup(); if(a==="about")showAbout(); };
 function clickDownload(a,url){ a.style.display="none"; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); URL.revokeObjectURL(url); },4000); }
-function doExport(){ const blob=new Blob([JSON.stringify(DB,null,2)],{type:"application/json"});
+/* A reminder on the first tab once the last backup is a month old. Its date is in the kitchen's file, so the PC and phone share it. */
+const BACKUP_DAYS=30;
+function backupReminder(){
+  const ago=daysUntil(DB.lastBackup);
+  if((ago!==null&&ago>-BACKUP_DAYS)||!KINDS.some(k=>DB[k].length)) return "";
+  return `<div class="backup">${art("jarred")}<div><div class="nm">Time for a backup</div><div class="sub">${ago===null?"It\u2019s one file with all your food and recipes.":`The last one was on ${esc(shortDate(DB.lastBackup))}.`}</div></div><button class="btn" onclick="doExport()" aria-label="Save a backup">Save</button></div>`; }
+function doExport(){ DB.lastBackup=today(); save(); render();
+  const blob=new Blob([JSON.stringify(DB,null,2)],{type:"application/json"});
   const url=URL.createObjectURL(blob), a=document.createElement("a");
   a.href=url; a.download="minkitchen-data-"+today()+".json"; clickDownload(a,url); toast("Exported. Save it to Google Drive."); }
 function doExportTxt(){
@@ -1649,7 +1659,7 @@ function doExportTxt(){
 $("#fileInput").onchange=async e=>{ const f=e.target.files[0]; if(!f)return; const text=await f.text(); e.target.value="";
   if(!started){ firstSave(text); return; }
   const d=readKitchen(text); if(!d){ toast("That file didn't look right"); return; }
-  confirmDialog("Replace ALL current data with this backup file?","Replace",function(){ DB=d; savedMsg="Data imported"; save(); render(); }); };
+  confirmDialog("Replace ALL current data with this backup file?","Replace",function(){ d.lastBackup=lastBackup(DB,d)||undefined; DB=d; savedMsg="Data imported"; save(); render(); }); };
 function showAbout(){ openSheet(`<h3>About &amp; sync</h3>
   <div class="rd-steps">Your kitchen is saved in <a href="https://github.com/${REPO}" target="_blank" rel="noopener">MinKitchen-Data</a>, a private repository on your GitHub. Your PC and phone both use it, so they always match. Without internet, changes wait on the device and save when it\u2019s back.
 
