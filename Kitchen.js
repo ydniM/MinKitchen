@@ -949,6 +949,9 @@ function bindSearch(id,kind){ $("#"+id).oninput=e=>{ search[kind]=e.target.value
 function narrowed(kind,F){ return !!norm(search[kind])||["cat","loc","make","status"].some(k=>F[k]&&F[k]!=="All"); }
 function clearSearch(kind){ search[kind]=""; render(); }
 
+/* A tab's title, on a shelf with dishes (drawn in index.html). */
+const viewHead=(title,count)=>`<div class="viewhead"><h2>${title}</h2><span class="count">${count}</span><div class="dishes" aria-hidden="true"><svg class="all"><use href="#dishes"/></svg><svg class="few"><use href="#fewDishes"/></svg></div></div>`;
+
 /* ---------- PREPPED ---------- */
 function renderPrepped(v){
   let items=DB.prepped.slice();
@@ -964,7 +967,7 @@ function renderPrepped(v){
     location:(a,b)=>cmpS(a.location,b.location)||cmpN(a.name,b.name)
   };
   items.sort((a,b)=>F.dir*(SORTP[F.sort]||SORTP.fresh)(a,b));
-  let h=`<div class="viewhead"><h2>Prepped food</h2><span class="count">${items.filter(p=>num(p.servings)>0).length} in stock</span></div>`;
+  let h=viewHead("Prepped food",`${items.filter(p=>num(p.servings)>0).length} in stock`);
   h+=`<div class="tools"><div class="search">${ICONS.search}<input id="prepSearch" placeholder="Search meals&hellip;" aria-label="Search meals" value="${esc(search.prepped)}">${search.prepped?`<button class="clearx" title="Clear search" aria-label="Clear search" onclick="clearSearch('prepped')">${ICONS.x}</button>`:""}</div>`
     +ctl("prepCat",[["All","All categories","Category"],...REC_CATS.map(c=>[c,c])],F.cat)
     +ctl("prepLoc",[["All","All locations","Location"],...LOCATIONS.map(l=>[l,l])],F.loc)
@@ -1013,7 +1016,7 @@ function renderInventory(v){
     qty:(a,b)=>(num(a.qty)-num(b.qty))||cmpN(a.name,b.name)
   };
   items.sort((a,b)=>F.dir*(SORTI[F.sort]||SORTI.name)(a,b));
-  let h=`<div class="viewhead"><h2>Inventory</h2><span class="count">${items.length} ${items.length===1?"item":"items"}</span></div>`;
+  let h=viewHead("Inventory",`${items.length} ${items.length===1?"item":"items"}`);
   h+=`<div class="tools"><div class="search">${ICONS.search}<input id="invSearch" placeholder="Search ingredients&hellip;" aria-label="Search ingredients" value="${esc(search.inventory)}">${search.inventory?`<button class="clearx" title="Clear search" aria-label="Clear search" onclick="clearSearch('inventory')">${ICONS.x}</button>`:""}</div>`
     +ctl("invCat",[["All","All categories","Category"],...INV_CATS.map(c=>[c,c])],F.cat)
     +ctl("invLoc",[["All","All locations","Location"],...LOCATIONS.map(l=>[l,l])],F.loc)
@@ -1075,7 +1078,7 @@ function renderRecipes(v){
     : (a,b)=>(makeRank(a.s)-makeRank(b.s))||(a.s.missing.length-b.s.missing.length)||cmpN(a.r.name,b.r.name);
   list.sort((a,b)=>F.dir*cmpR(a,b));
   const canNow=list.filter(x=>x.s.makeable).length;
-  let h=`<div class="viewhead"><h2>Recipes</h2><span class="count">${canNow} you can make now</span></div>`;
+  let h=viewHead("Recipes",`${canNow} you can make now`);
   h+=`<div class="tools"><div class="search">${ICONS.search}<input id="recSearch" placeholder="Search recipes&hellip;" aria-label="Search recipes" value="${esc(search.recipes)}">${search.recipes?`<button class="clearx" title="Clear search" aria-label="Clear search" onclick="clearSearch('recipes')">${ICONS.x}</button>`:""}</div>`
     +ctl("recCat",[["All","All categories","Category"],...REC_CATS.map(c=>[c,c])],F.cat)
     +ctl("recMake",[["All","All recipes"],["ready","Can make now"],["almost","Almost"]],F.make)
@@ -1310,7 +1313,7 @@ function restockView(){
 }
 function renderRestock(v){
   const {F, low, unt, showUnt, soon}=restockView();
-  let h=`<div class="viewhead"><h2>Restock list</h2><span class="count">${low.length} to restock</span></div>`;
+  let h=viewHead("Restock list",`${low.length} to restock`);
   h+=`<div class="tools"><div class="search">${ICONS.search}<input id="rstSearch" placeholder="Search restock&hellip;" aria-label="Search restock" value="${esc(search.restock)}">${search.restock?`<button class="clearx" title="Clear search" aria-label="Clear search" onclick="clearSearch('restock')">${ICONS.x}</button>`:""}</div>`
     +ctl("rstLoc",[["All","All locations","Location"],...LOCATIONS.map(l=>[l,l])],F.loc)
     +ctl("rstStatus",[["All","Any status"],["OUT","Out"],["EXPIRED","Expired"],["LOW","Low"],["SOON","Use soon"]],F.status)

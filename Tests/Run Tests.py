@@ -418,7 +418,7 @@ def the_page_can_be_installed(k):
     session = page.context.new_cdp_session(page)
     errors = {e["errorId"] for e in session.send("Page.getInstallabilityErrors")["installabilityErrors"]}
     same(errors - {"in-incognito", "not-from-secure-origin"}, set())      # the test's private window and certificate
-    same(page.evaluate("getComputedStyle(document.querySelector('header')).backgroundColor"), "rgb(251, 233, 238)")
+    same(page.evaluate("getComputedStyle(document.querySelector('header')).backgroundColor"), "rgb(219, 232, 251)")
 
 
 @test
@@ -1248,6 +1248,30 @@ def jars_and_books_sit_on_whole_shelves(k):
             assert all(a != b for row in rows for a, b in zip(row, row[1:])), "%s at %s: two of one color side by side" % (tab, width)
     full, empty = page.evaluate("[jarArt({name:'Salt',qty:4,startQty:4}), jarArt({name:'Salt',qty:0,startQty:4})].map(x=>x.includes('filling'))")
     same((full, empty), (True, False))
+
+
+@test
+def dishes_never_reach_the_title(k):
+    page = k.open()
+    seen = set()
+    for tab in ("prepped", "inventory", "recipes", "restock"):
+        page.click('#nav button[data-tab="%s"]' % tab)
+        for width in (320, 360, 412, 600, 700, 799, 800, 1000, 1400):
+            page.set_viewport_size({"width": width, "height": 900})
+            r = page.evaluate("""() => {
+                const box = e => e.getBoundingClientRect(), head = document.querySelector('.viewhead');
+                const shown = [...head.querySelectorAll('.dishes svg')].filter(e => box(e).width), n = head.querySelector('.count');
+                const words = document.createRange(); words.selectNodeContents(n);
+                return {shown: shown.map(e => e.getAttribute('class')), gap: shown[0] ? box(shown[0]).left - words.getBoundingClientRect().right : null,
+                        past: shown[0] ? box(shown[0]).right - box(head).right : 0, stand: shown[0] ? box(shown[0]).bottom - box(head).bottom : 0,
+                        top: shown[0] ? box(shown[0]).top - box(document.querySelector('header')).bottom : 0,
+                        sideways: document.documentElement.scrollWidth - innerWidth}}""")
+            where = "%s at %d: %s" % (tab, width, r)
+            assert len(r["shown"]) <= 1 and r["sideways"] <= 0 and r["past"] <= 0.5 and 0 <= r["stand"] <= 1 and r["top"] >= 0, where
+            assert r["gap"] is None or r["gap"] >= 6, where
+            assert width < 1000 or r["shown"] == ["all"], where
+            seen.update(r["shown"])
+    assert seen == {"all", "few"}, seen
 
 
 @test
